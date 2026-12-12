@@ -1,6 +1,6 @@
 #!/bin/bash
 # SessionStart hook: loads the rules, names the owner and bot, and writes the
-# commit author and (in a marked repo) the bot's token to $CLAUDE_ENV_FILE.
+# commit author and (in a marked repo) the bot's gh settings folder to $CLAUDE_ENV_FILE.
 # It always exits 0: a failure here must never block the session.
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -49,7 +49,7 @@ marked=""
 [ "$(git -C "$cwd" config --local --get claude.bot 2>/dev/null)" = "true" ] && marked=1
 if [ -z "$env_file" ]; then
   if [ -n "$marked" ]; then
-    warn "claude-stack: CLAUDE_ENV_FILE is not set, so the bot's token and the commit author could not be set."
+    warn "claude-stack: CLAUDE_ENV_FILE is not set, so gh runs as you and the commit author could not be set."
   elif [ -n "$author_name" ] && [ -n "$author_email" ]; then
     warn "claude-stack: CLAUDE_ENV_FILE is not set, so the commit author could not be set."
   fi
@@ -69,12 +69,19 @@ else
       token=""
       [ -z "$token_file" ] || token="$(tr -d '[:space:]' < "$token_file" 2>/dev/null)"
       if [ -z "$token_file" ]; then
-        warn "claude-stack: this repo is marked for the bot, but BOT_TOKEN_FILE is not set in the config, so gh runs as you."
+        warn "claude-stack: this repo is marked for the bot, but BOT_TOKEN_FILE is not set in the config, so gh and git can't reach GitHub."
       elif [ -z "$token" ]; then
-        warn "claude-stack: this repo is marked for the bot, but the token file $token_file is missing or empty, so gh runs as you."
-      else
-        printf 'export GH_TOKEN=%q\n' "$token"
+        warn "claude-stack: this repo is marked for the bot, but the token file $token_file is missing or empty, so gh and git can't reach GitHub."
       fi
+      # The bot is signed in to a gh settings folder of its own. A token in GH_TOKEN could be unset,
+      # and gh would fall back to the owner's login. With no token it gets one that fails, because
+      # with none at all git would use the owner's.
+      gh_dir="$(dirname "$config_file")/gh"
+      mkdir -p "$gh_dir" && new="$(mktemp "$gh_dir/new.XXXXXX")" &&
+        printf 'github.com:\n    user: %s\n    oauth_token: %s\n    git_protocol: https\n' \
+          "$bot_login" "${token:-missing}" > "$new" && mv "$new" "$gh_dir/hosts.yml" ||
+        warn "claude-stack: could not write $gh_dir/hosts.yml, so gh may run as you."
+      printf 'export GH_CONFIG_DIR=%q\n' "$gh_dir"
     fi
   } >> "$env_file" 2>/dev/null || warn "claude-stack: could not write to $env_file, so no author or token is set."
 fi
