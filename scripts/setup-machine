@@ -4,20 +4,22 @@
 # Safe to run again: each step checks first and says when it was already done.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/config.sh
+. "$ROOT/lib/config.sh"
+# shellcheck source=../lib/output.sh
+. "$ROOT/lib/output.sh"
+# shellcheck source=../lib/github.sh
+. "$ROOT/lib/github.sh"
 FAILED=0
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-
-say() { printf '%s\n' "$*"; }
-warn() { printf '⚠️ %s\n' "$*"; FAILED=1; }
-stop() { printf '⚠️ %s\n' "$*"; exit 1; }
 
 [ $# -eq 1 ] || stop "Usage: scripts/setup-machine <gist id or URL>"
 for tool in jq gh claude git; do
   command -v "$tool" > /dev/null || stop "Expected $tool on PATH, and it is missing. Install it, then run this again."
 done
 
-CONFIG="$HOME/.config/claude-stack/config"
+CONFIG="$(stack_config_path)"
 SETTINGS="$HOME/.claude/settings.json"
 PLUGINS_DIR="$HOME/.claude/plugins"
 
@@ -77,9 +79,6 @@ case $? in
   1) say "Config already up to date at $CONFIG." ;;
   *) stop "Could not write the config to $CONFIG. Check that you can write to $(dirname "$CONFIG")." ;;
 esac
-export CLAUDE_STACK_CONFIG="$CONFIG"
-# shellcheck source=../lib/config.sh
-. "$ROOT/lib/config.sh"
 
 # --- 2. The bot's token ---------------------------------------------------
 BOT_LOGIN="$(stack_config BOT_LOGIN)"
@@ -115,13 +114,7 @@ install_plugin() {
 
 # --- 4. The marketplace and the plugin, with updates on -------------------
 origin="$(git -C "$ROOT" remote get-url origin 2> /dev/null)"
-repo=""
-case "$origin" in
-  https://github.com/*|ssh://git@github.com/*) repo="${origin#*github.com/}" ;;
-  git@github.com:*) repo="${origin#git@github.com:}" ;;
-esac
-repo="${repo%.git}"
-repo="${repo%/}"
+repo="$(github_slug "$origin")"
 MARKETPLACE="$(jq -r .name "$ROOT/.claude-plugin/marketplace.json" 2> /dev/null)"
 PLUGIN="$(jq -r .name "$ROOT/.claude-plugin/plugin.json" 2> /dev/null)"
 

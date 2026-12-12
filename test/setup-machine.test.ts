@@ -26,6 +26,7 @@ type Setup = {
   claudeFails?: boolean;
   origin?: string;
   settings?: string;
+  configEnv?: string;
 };
 
 function setup(opts: Setup = {}) {
@@ -81,7 +82,7 @@ esac`,
 
   const exec = () =>
     run(join(clone, "scripts", "setup-machine"), ["ada-gist-id"], {
-      env: { HOME: home, PATH: `${bin}:${process.env.PATH}`, CLAUDE_STACK_CONFIG: "" },
+      env: { HOME: home, PATH: `${bin}:${process.env.PATH}`, CLAUDE_STACK_CONFIG: opts.configEnv ?? "" },
     });
   const read = (path: string) => readFileSync(path, "utf8");
   const log = (name: string) => {
@@ -102,6 +103,15 @@ test("writes the config", () => {
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.equal(s.read(s.configPath), s.gist);
   assert.match(s.log("gh"), /gist view ada-gist-id --raw/);
+});
+
+test("writes the config where CLAUDE_STACK_CONFIG says", () => {
+  const where = join(tempDir(), "elsewhere", "config");
+  const s = setup({ configEnv: where });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(where), s.gist);
+  assert.ok(!existsSync(s.configPath));
 });
 
 test("stops without the bot token", () => {

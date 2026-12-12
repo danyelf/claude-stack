@@ -6,11 +6,12 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/config.sh
 . "$ROOT/lib/config.sh"
+# shellcheck source=../lib/output.sh
+. "$ROOT/lib/output.sh"
+# shellcheck source=../lib/github.sh
+. "$ROOT/lib/github.sh"
 
 FAILED=0
-say() { printf '%s\n' "$*"; }
-warn() { printf '⚠️ %s\n' "$*"; FAILED=1; }
-stop() { printf '⚠️ %s\n' "$*"; exit 1; }
 
 [ $# -eq 0 ] || stop "Usage: scripts/new-project (no arguments; run it inside the repo)"
 for tool in git gh jq; do
@@ -26,7 +27,7 @@ TOP="$(git rev-parse --show-toplevel 2> /dev/null)" || stop "Expected to be insi
 cd "$TOP" || stop "Could not enter $TOP."
 
 ORIGIN="$(git remote get-url origin 2> /dev/null)" || stop "Expected a remote called origin, and there is none."
-SLUG="$(printf '%s\n' "$ORIGIN" | sed -E -n 's#^(https?://([^/@]+@)?|ssh://git@|git@)github\.com[:/]+([^/]+/[^/]+)$#\3#p' | sed -E 's#\.git$##; s#/$##')"
+SLUG="$(github_slug "$ORIGIN")"
 [ -n "$SLUG" ] || stop "Expected origin to be a GitHub address, got $ORIGIN."
 
 say "Setting up $SLUG (owner $OWNER, bot $BOT)"
