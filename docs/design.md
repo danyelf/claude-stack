@@ -149,8 +149,9 @@ The rest of the workflow is text in `rules.md`, not more skills: starting from a
 pictures on issues and pull requests, preview links, and asking the owner for review when handing
 back. (Builder's call.)
 
-Skills are named with the plugin's prefix (`claude-stack:landed`) and still trigger from their
-descriptions.
+Skills are named with the plugin's prefix (`stack:landed`) and still trigger from their
+descriptions. The plugin is called `stack`, not `claude-stack`, because Claude Code reserves plugin
+names starting with `claude-`; the repo and the marketplace keep the longer name.
 
 ### Hooks
 

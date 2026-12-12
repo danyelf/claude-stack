@@ -24,7 +24,8 @@ fill in your own values, and save it as a **secret** GitHub gist with a single f
 copies it to `~/.config/claude-stack/config`.
 
 The bot account needs a GitHub token, saved in a file on each machine (`BOT_TOKEN_FILE`). The token
-itself never goes in the config.
+itself never goes in the config. In repos marked for the bot, the session start hook copies it into
+the session's environment file under `~/.claude`, so treat that folder as holding the token too.
 
 ## A new machine
 
@@ -41,8 +42,9 @@ Inside a repo whose origin is on GitHub, run `scripts/new-project` from your clo
 
 - **GitHub:** it marks the repo for the bot, invites the bot as a collaborator, creates the issue
   labels, requires a code owner's approval to merge, and turns on auto-merge.
-- **Starter files:** it writes `AGENTS.md`, `REVIEW.md`, `CODEOWNERS`, a pre-commit hook, and the
-  review-freshness and auto-merge workflows. It never overwrites a file that is already there.
+- **Starter files:** it writes `AGENTS.md` (with `CLAUDE.md` pointing at it), `REVIEW.md`,
+  `CODEOWNERS`, `.claude/settings.json`, a pre-commit hook, and the review-freshness and auto-merge
+  workflows. It never overwrites a file that is already there. Commit the new files yourself.
 - **Manual steps:** it ends with the steps it can't do itself, such as connecting the repo to
   Cloudflare for preview builds.
 
