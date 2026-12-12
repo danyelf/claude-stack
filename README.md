@@ -35,7 +35,8 @@ the session's environment file under `~/.claude`, so treat that folder as holdin
 
 It checks the token, installs the plugin with automatic updates on, installs your extra plugins and
 tools, and adds the kit's allowed commands to `~/.claude/settings.json`. Claude may edit files
-without asking only under your config's `CODE_FOLDER`. It is safe to run again, and it never removes
+without asking only under your config's `CODE_FOLDER`, and session transcripts are kept for your
+config's `HISTORY_DAYS` instead of Claude Code's 30 days. It is safe to run again, and it never removes
 a permission you already have.
 
 ## A new project

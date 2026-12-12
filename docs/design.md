@@ -214,7 +214,8 @@ acts, so a second run changes nothing:
 6. Merge the permissions list into `~/.claude/settings.json`, adding missing entries and removing
    none. File edits are allowed only under the config's `CODE_FOLDER`, so settings and token files
    elsewhere still ask. Git config may be read without asking but not changed, because one setting
-   (`claude.bot`) decides where the bot's token goes.
+   (`claude.bot`) decides where the bot's token goes. If the config sets `HISTORY_DAYS`, write it
+   as `cleanupPeriodDays`, so session transcripts outlive Claude Code's 30-day default.
 7. Print what it did, and what it couldn't.
 
 Which allowed commands belong in the kit, and which belong to one machine, is sorted while

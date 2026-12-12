@@ -14,5 +14,7 @@ EXTRA_COMMANDS=brew install jq
 DISABLED_HOOKS=enforce-venv nag-python-shape
 # Claude may edit files under this folder without asking. Leave it out to be asked for every edit.
 CODE_FOLDER=~/code
+# Days Claude Code keeps session transcripts before deleting them. Its own default is 30.
+HISTORY_DAYS=36500
 # Comma-separated, case-insensitive. The name check fails if any appears in the repo.
 FORBIDDEN_NAMES=ada,ada-bot,adas-project
