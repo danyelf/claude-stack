@@ -17,7 +17,7 @@
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" enforce-venv" },
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" enforce-pkg-manager" },
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" pre-commit-build-check" },
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" pre-commit-build-check", "timeout": 120 },
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" enforce-worktree" }
         ]
       }
@@ -32,7 +32,7 @@
       {
         "matcher": "EnterWorktree",
         "hooks": [
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" worktree-install" }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" worktree-install", "timeout": 120 }
         ]
       }
     ]

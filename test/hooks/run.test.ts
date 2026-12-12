@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run, tempDir, writeConfig } from "../helpers.ts";
 import { root } from "./support.ts";
@@ -96,7 +96,7 @@ test("works with no config file at all", () => {
 });
 
 test("hooks.json registers every guard hook with the event and matcher it had", () => {
-  const cfg = JSON.parse(require_json());
+  const cfg = JSON.parse(readHooksJson());
   const pre = cfg.hooks.PreToolUse;
   assert.equal(pre.length, 1);
   assert.equal(pre[0].matcher, "Bash");
@@ -106,10 +106,13 @@ test("hooks.json registers every guard hook with the event and matcher it had", 
   const post = cfg.hooks.PostToolUse;
   const byMatcher = Object.fromEntries(post.map((e: any) => [e.matcher, cmds([e])]));
   assert.deepEqual(byMatcher, { Bash: [wrap("nag-python-shape")], EnterWorktree: [wrap("worktree-install")] });
+  const timeouts = (list: any[]) =>
+    Object.fromEntries(list.flatMap((e) => e.hooks.map((h: any) => [h.command, h.timeout])));
+  assert.equal(timeouts(pre)[wrap("pre-commit-build-check")], 120);
+  assert.equal(timeouts(post)[wrap("worktree-install")], 120);
   assert.equal(cfg.hooks.SessionStart[0].hooks[0].command, '"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh"');
 });
 
-import { readFileSync } from "node:fs";
-function require_json(): string {
+function readHooksJson(): string {
   return readFileSync(join(root, "hooks", "hooks.json"), "utf8");
 }
