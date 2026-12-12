@@ -4,7 +4,7 @@
   "owner": {"name": "Danyel Fisher", "url": "https://github.com/danyelf"},
   "plugins": [
     {
-      "name": "claude-stack",
+      "name": "stack",
       "source": "./",
       "description": "One person's working rules, skills and hooks, carried to every machine and project."
     }
