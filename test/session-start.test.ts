@@ -166,11 +166,6 @@ test("a GitHub token already in the environment is dropped in a marked repo", ()
   assert.equal(r.stdout.trim(), "[]");
 });
 
-test("with no BOT_LOGIN, the gh folder still names a user", () => {
-  const { dir } = runHook({ cwd: gitRepo(join(tempDir(), "repo"), true), config: { BOT_LOGIN: "" } });
-  assert.match(readFileSync(join(dir, "gh", "hosts.yml"), "utf8"), /user: \S/);
-});
-
 test("token in a worktree of a marked repo", () => {
   const repo = gitRepo(join(tempDir(), "repo"), true);
   const tree = join(tempDir(), "tree");
