@@ -1,0 +1,40 @@
+#!/bin/sh
+# Runs the project's own format, typecheck and test scripts before each commit.
+# This file belongs to the project: edit it to change what a commit checks.
+# To commit anyway: git commit --no-verify
+
+if [ ! -f package.json ]; then
+  echo "pre-commit: no package.json here, so there is nothing to check. Committing."
+  exit 0
+fi
+
+if [ -f pnpm-lock.yaml ]; then
+  pm=pnpm
+elif [ -f yarn.lock ]; then
+  pm=yarn
+else
+  pm=npm
+fi
+
+has_script() {
+  node -e 'const s = JSON.parse(require("fs").readFileSync("package.json", "utf8")).scripts || {}; process.exit(process.argv[1] in s ? 0 : 1)' "$1" 2> /dev/null
+}
+
+ran=""
+for script in format typecheck test; do
+  has_script "$script" || continue
+  echo "pre-commit: running $pm run $script"
+  if ! "$pm" run "$script"; then
+    echo "pre-commit: '$pm run $script' failed, so the commit was not made."
+    echo "Fix the problem and commit again, or skip this check with: git commit --no-verify"
+    exit 1
+  fi
+  ran="$ran $script"
+done
+
+if [ -z "$ran" ]; then
+  echo "pre-commit: package.json has no format, typecheck or test script. Committing."
+else
+  echo "pre-commit: passed:$ran"
+fi
+exit 0
