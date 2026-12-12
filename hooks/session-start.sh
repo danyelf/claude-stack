@@ -10,6 +10,16 @@ here="$(cd "$(dirname "$0")" && pwd)"
 warnings=""
 warn() { warnings="${warnings}⚠️ $1"$'\n'; }
 
+git_settings=0
+git_setting() {
+  printf 'export GIT_CONFIG_KEY_%d=%q\n' "$git_settings" "$1"
+  printf 'export GIT_CONFIG_VALUE_%d=%q\n' "$git_settings" "$2"
+  git_settings=$((git_settings + 1))
+}
+
+# shellcheck disable=SC2016 # git runs this later, with the token of that moment
+token_helper='!f() { [ "$1" = get ] && [ -n "$GH_TOKEN" ] && printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f'
+
 if ! command -v jq >/dev/null 2>&1; then
   echo "⚠️ claude-stack: jq is not installed, so the working rules, author and token were not set."
   exit 0
@@ -60,22 +70,34 @@ else
       printf 'export GIT_AUTHOR_EMAIL=%q\n' "$author_email"
       printf 'export GIT_COMMITTER_NAME=%q\n' "$author_name"
       printf 'export GIT_COMMITTER_EMAIL=%q\n' "$author_email"
-      # This replaces any GIT_CONFIG_* variables already set.
-      printf 'export GIT_CONFIG_COUNT=1\n'
-      printf 'export GIT_CONFIG_KEY_0=commit.gpgsign\n'
-      printf 'export GIT_CONFIG_VALUE_0=false\n'
+      git_setting commit.gpgsign false
     fi
     if [ -n "$marked" ]; then
       token=""
       [ -z "$token_file" ] || token="$(tr -d '[:space:]' < "$token_file" 2>/dev/null)"
       if [ -z "$token_file" ]; then
-        warn "claude-stack: this repo is marked for the bot, but BOT_TOKEN_FILE is not set in the config, so gh runs as you."
+        warn "claude-stack: this repo is marked for the bot, but BOT_TOKEN_FILE is not set in the config, so gh and git can't reach GitHub."
       elif [ -z "$token" ]; then
-        warn "claude-stack: this repo is marked for the bot, but the token file $token_file is missing or empty, so gh runs as you."
+        warn "claude-stack: this repo is marked for the bot, but the token file $token_file is missing or empty, so gh and git can't reach GitHub."
       else
         printf 'export GH_TOKEN=%q\n' "$token"
       fi
+      # Without the token, gh and git must fail rather than use the owner's login. gh looks in its
+      # settings folder, so it gets one with no login. git asks gh's helper, which reads the
+      # keychain whatever that folder says, so git gets a helper that knows only the token.
+      gh_dir="$(dirname "$config_file")/gh"
+      mkdir -p "$gh_dir" 2>/dev/null || warn "claude-stack: could not create $gh_dir."
+      printf 'export GH_CONFIG_DIR=%q\n' "$gh_dir"
+      printf 'export GIT_TERMINAL_PROMPT=0\n'
+      printf 'export GIT_ASKPASS=false\n'
+      git_setting credential.https://github.com.helper ""
+      git_setting credential.https://github.com.helper "$token_helper"
+      # An SSH address would use the owner's key.
+      git_setting url.https://github.com/.insteadOf git@github.com:
+      git_setting url.https://github.com/.insteadOf ssh://git@github.com/
     fi
+    # This replaces any GIT_CONFIG_* variables already set.
+    [ "$git_settings" -eq 0 ] || printf 'export GIT_CONFIG_COUNT=%d\n' "$git_settings"
   } >> "$env_file" 2>/dev/null || warn "claude-stack: could not write to $env_file, so no author or token is set."
 fi
 

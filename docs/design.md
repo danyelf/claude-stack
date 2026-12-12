@@ -183,6 +183,9 @@ For Claude to act as the bot in a repo, two things have to be true in that repo:
 - **Commits** carry the bot's author name and email.
 - **GitHub** calls (`gh`) use the bot's token. They do so only in repos marked
   `git config claude.bot true`, so a repo that isn't the owner's never gets posts from the bot.
+  In a marked repo the owner's own login is out of reach: if the token is missing or unset, `gh`
+  and `git` fail instead of acting as the owner. This stops a shortcut, not a determined effort:
+  the owner's login is still on the machine.
 
 Today a shell wrapper around `claude` sets the token, and `env` in `settings.json` sets the author
 plus the git settings beside it (`commit.gpgsign=false`, through `GIT_CONFIG_*`). The plan is for
