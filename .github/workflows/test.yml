@@ -1,0 +1,22 @@
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      FORBIDDEN_NAMES: ${{ secrets.STACK_FORBIDDEN_NAMES }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - name: Validate the plugin
+        run: |
+          if npm install -g @anthropic-ai/claude-code; then
+            claude plugin validate .
+          else
+            echo "Notice: could not install the Claude Code CLI, so plugin validation was skipped."
+          fi

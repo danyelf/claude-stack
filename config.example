@@ -1,0 +1,16 @@
+# Copy to ~/.config/claude-stack/config (or point CLAUDE_STACK_CONFIG at another path).
+# One KEY=value per line; # starts a comment.
+OWNER_NAME=Ada
+OWNER_LOGIN=ada
+BOT_LOGIN=ada-bot
+AUTHOR_NAME=Claude (for Ada)
+AUTHOR_EMAIL=ada+claude@example.com
+BOT_TOKEN_FILE=~/.config/claude-github/token
+# Space-separated plugin@marketplace names that setup-machine installs.
+EXTRA_PLUGINS=board@ada-tools
+# One shell line each, separated by ;;
+EXTRA_COMMANDS=brew install jq
+# Space-separated hook names to switch off.
+DISABLED_HOOKS=enforce-venv nag-python-shape
+# Comma-separated, case-insensitive. The name check fails if any appears in the repo.
+FORBIDDEN_NAMES=ada,ada-bot,adas-project
