@@ -107,8 +107,10 @@ These rules apply in every repo. A repo's own CLAUDE.md or AGENTS.md adds what i
 - Before sending a service looped requests, look for a bulk export. If there is none, ask the owner
   first, saying how many requests and how fast.
 
-## Session history
+## Memory and session history
 
+- Save a memory only if a future session would get something wrong without it, and nothing else
+  records it. Project status goes on the issue or pull request.
 - Past Claude sessions are the transcripts under `~/.claude/projects/`. When quoting the owner from
   them, leave out tool output and prompts written by Claude for subagents, and check each quote
   against the raw log before attributing it.
