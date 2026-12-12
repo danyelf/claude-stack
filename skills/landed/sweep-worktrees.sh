@@ -73,6 +73,6 @@ git worktree list --porcelain | awk -v OFS='\037' '
   elif git worktree remove "$path" && { [ -z "$branch" ] || git branch -D "$branch" >/dev/null; }; then
     echo "removed $path ($name): $how"
   else
-    echo "FAILED  $path ($name): see the error above"
+    echo "⚠️ could not remove $path ($name): see the error above"
   fi
 done
