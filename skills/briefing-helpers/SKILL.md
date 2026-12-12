@@ -5,12 +5,15 @@ description: Use before starting or resuming a subagent that will write code, re
 
 # Briefing helpers
 
-A helper knows only what its brief says. Put these in up front: a later message may cross its work.
+A helper knows only what its brief says.
 
 ## Dividing the work
 
-- One agent owns a pull request from first commit to merge. Collect the owner's answers first, then
-  brief it once with the whole scope.
+- Any helper can pick up a pull request midstream, but only one works on it at a time. Keep what the
+  next one needs on the pull request: what is done, what is left and what was decided. Brief the
+  new one to read that and the branch first.
+- Give a helper its whole task at the start. If the task changes, wait for it to finish, or stop it
+  and brief again: a message sent while it works can arrive too late.
 - Each helper's slice must build by itself, or it can't be committed. Don't give one helper an
   interface and another the code that has to match it.
 
