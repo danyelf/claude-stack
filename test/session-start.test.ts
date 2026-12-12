@@ -187,3 +187,18 @@ test("no CLAUDE_ENV_FILE", () => {
   assert.equal(result.code, 0);
   assert.ok(context.includes(firstHeading));
 });
+
+test("no CLAUDE_ENV_FILE, author configured, repo not marked: warns", () => {
+  const unmarked = gitRepo(join(tempDir(), "repo"), false);
+  const { context, systemMessage } = runHook({ cwd: unmarked, envFile: false });
+  assert.ok(context.split("\n").some((line) => line.startsWith("⚠️") && line.includes("CLAUDE_ENV_FILE") && line.includes("author")));
+  assert.ok(systemMessage.includes("CLAUDE_ENV_FILE"));
+});
+
+test("no CLAUDE_ENV_FILE and no author configured: nothing to warn about", () => {
+  const { context } = runHook({
+    envFile: false,
+    onlyConfig: { OWNER_NAME: "Ada", OWNER_LOGIN: "ada", BOT_LOGIN: "ada-bot" },
+  });
+  assert.ok(!context.includes("CLAUDE_ENV_FILE"));
+});

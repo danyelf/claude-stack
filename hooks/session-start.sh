@@ -48,7 +48,11 @@ marked=""
 # --local also reads a worktree's main repo, and ignores a global setting.
 [ "$(git -C "$cwd" config --local --get claude.bot 2>/dev/null)" = "true" ] && marked=1
 if [ -z "$env_file" ]; then
-  [ -z "$marked" ] || warn "claude-stack: CLAUDE_ENV_FILE is not set, so the bot's token and the commit author could not be set."
+  if [ -n "$marked" ]; then
+    warn "claude-stack: CLAUDE_ENV_FILE is not set, so the bot's token and the commit author could not be set."
+  elif [ -n "$author_name" ] && [ -n "$author_email" ]; then
+    warn "claude-stack: CLAUDE_ENV_FILE is not set, so the commit author could not be set."
+  fi
 else
   {
     if [ -n "$author_name" ] && [ -n "$author_email" ]; then
@@ -56,6 +60,7 @@ else
       printf 'export GIT_AUTHOR_EMAIL=%q\n' "$author_email"
       printf 'export GIT_COMMITTER_NAME=%q\n' "$author_name"
       printf 'export GIT_COMMITTER_EMAIL=%q\n' "$author_email"
+      # This replaces any GIT_CONFIG_* variables already set.
       printf 'export GIT_CONFIG_COUNT=1\n'
       printf 'export GIT_CONFIG_KEY_0=commit.gpgsign\n'
       printf 'export GIT_CONFIG_VALUE_0=false\n'
