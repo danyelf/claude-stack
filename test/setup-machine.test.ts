@@ -197,6 +197,33 @@ test("writes an absolute CODE_FOLDER with the double slash Claude Code expects",
   assert.ok(allow.includes("Edit(//work/src/**)"), allow.join(" "));
 });
 
+test("sets how long session history is kept from HISTORY_DAYS", () => {
+  const s = setup({ gist: baseConfig("HISTORY_DAYS=36500") });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(JSON.parse(s.read(s.settingsPath)).cleanupPeriodDays, 36500);
+  assert.match(r.stdout, /Set session history to 36500 days/);
+});
+
+for (const bad of ["0", "forever", "-5", "030"]) {
+  test(`refuses HISTORY_DAYS=${bad} and leaves the history setting alone`, () => {
+    const s = setup({
+      gist: baseConfig(`HISTORY_DAYS=${bad}`),
+      settings: JSON.stringify({ cleanupPeriodDays: 730 }),
+    });
+    const r = s.exec();
+    assert.equal(r.code, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /^⚠️ HISTORY_DAYS must be a whole number/m);
+    assert.equal(JSON.parse(s.read(s.settingsPath)).cleanupPeriodDays, 730);
+  });
+}
+
+test("leaves the history setting alone without HISTORY_DAYS", () => {
+  const s = setup({ settings: JSON.stringify({ cleanupPeriodDays: 730 }) });
+  s.exec();
+  assert.equal(JSON.parse(s.read(s.settingsPath)).cleanupPeriodDays, 730);
+});
+
 test("allows no file edits without CODE_FOLDER", () => {
   const s = setup();
   s.exec();
