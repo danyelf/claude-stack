@@ -181,6 +181,29 @@ test("points git at the hooks", () => {
   assert.equal(t.git("config", "core.hooksPath"), ".githooks");
 });
 
+test("keeps an existing core.hooksPath and says so", () => {
+  const t = setup();
+  t.git("config", "core.hooksPath", "my-hooks");
+  const r = t.go();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(t.git("config", "core.hooksPath"), "my-hooks");
+  assert.match(r.stdout, /^⚠️.*already has its own git hooks/m);
+  assert.ok(existsSync(join(t.repo, ".githooks/pre-commit")));
+});
+
+test("keeps a real hook in .git/hooks and says so", () => {
+  const t = setup();
+  const hook = join(t.repo, ".git", "hooks", "pre-commit");
+  mkdirSync(join(t.repo, ".git", "hooks"), { recursive: true });
+  writeFileSync(hook, "#!/bin/sh\nexit 0\n");
+  const r = t.go();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(t.git("config", "core.hooksPath"), "");
+  assert.match(r.stdout, /^⚠️.*already has its own git hooks/m);
+  assert.equal(readFileSync(hook, "utf8"), "#!/bin/sh\nexit 0\n");
+  assert.ok(existsSync(join(t.repo, ".githooks/pre-commit")));
+});
+
 test("second run changes nothing", () => {
   const t = setup();
   t.go();

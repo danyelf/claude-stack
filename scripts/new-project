@@ -159,8 +159,15 @@ else
 fi
 
 # Hooks path
-if [ "$(git config --get core.hooksPath)" = ".githooks" ]; then
+HOOKS_PATH="$(git config --get core.hooksPath)"
+own_hooks=""
+if [ -d "$(git rev-parse --git-path hooks)" ]; then
+  own_hooks="$(find "$(git rev-parse --git-path hooks)" -maxdepth 1 -type f ! -name '*.sample' 2> /dev/null | head -n 1)"
+fi
+if [ "$HOOKS_PATH" = ".githooks" ]; then
   say "Git hooks: already pointing at .githooks"
+elif [ -n "$HOOKS_PATH" ] || [ -n "$own_hooks" ]; then
+  say "⚠️ This repo already has its own git hooks, so the starter pre-commit in .githooks was not connected. Call it from your hooks, or point core.hooksPath at .githooks yourself."
 else
   git config core.hooksPath .githooks && say "Git hooks: pointed git at .githooks" || warn "Could not set core.hooksPath."
 fi
