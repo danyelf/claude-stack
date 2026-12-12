@@ -199,7 +199,7 @@ test("marked repo: git never uses SSH, and reads SSH addresses as HTTPS", () => 
   for (const url of ["git@github.com:ada/x.git", "ssh://git@github.com/ada/x.git"]) {
     assert.equal(inSession(envText, `git ls-remote --get-url ${url}`).trim(), "https://github.com/ada/x.git");
   }
-  const push = "git init -q r; cd r; git commit -q --allow-empty -m x; git push https://github.com/ada/x.git HEAD:x";
+  const push = "git init -q r; cd r; git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x; git push https://github.com/ada/x.git HEAD:x";
   assert.equal(inSession(envText, push), "");
   assert.equal(inSession("", push), "used ssh");
 });
