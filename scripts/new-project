@@ -55,7 +55,7 @@ if ! existing_labels="$(gh label list --limit 500 --json name --jq '.[].name' 2>
 else
   made="" kept=""
   while IFS='|' read -r name color description; do
-    if printf '%s\n' "$existing_labels" | grep -qxF "$name"; then
+    if printf '%s\n' "$existing_labels" | grep -qixF "$name"; then
       kept="$kept $name"
     elif gh label create "$name" --color "$color" --description "$description" > /dev/null 2>&1; then
       made="$made $name"
@@ -79,39 +79,73 @@ LABELS
   [ -n "$kept" ] && say "Labels: already present:$kept"
 fi
 
-# Owner approval on the default branch
+# Owner approval on the default branch. Anything already requiring a pull request there counts.
 RULESET_NAME="Owner approval"
+PLAN_WARNING="⚠️ Branch rules need a paid plan for private repos, so $SLUG has no required approval. Make it public or upgrade, then run this again."
+# True only for a 403 that tells the owner to upgrade.
 plan_note() {
-  printf '%s' "$1" | grep -qiE 'upgrade|paid|pro\b|plan'
+  printf '%s' "$1" | grep -q '403' && printf '%s' "$1" | grep -qi 'upgrade'
 }
-if ! rulesets="$(gh api "repos/$SLUG/rulesets" --jq '.[].name' 2>&1)"; then
+already_have() {
+  say "Branch rules already present ($1), left alone"
+  [ "$2" = "true" ] || say "⚠️ The existing branch rule ($1) does not require a code owner's review, so the bot's approval could count. Change that in the repo's settings."
+}
+
+DEFAULT_BRANCH="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2> /dev/null)"
+if ! rulesets="$(gh api "repos/$SLUG/rulesets" --jq '.[] | "\(.id)\t\(.name)"' 2>&1)"; then
   if plan_note "$rulesets"; then
-    say "⚠️ Branch rules need a paid plan for private repos, so $SLUG has no required approval. Make it public or upgrade, then run this again."
+    say "$PLAN_WARNING"
   else
     warn "Could not read the repo's branch rules: $rulesets"
   fi
-elif printf '%s\n' "$rulesets" | grep -qxF "$RULESET_NAME"; then
-  say "Branch rules: \"$RULESET_NAME\" already present, left alone"
 else
-  body="$(jq -n --arg name "$RULESET_NAME" '{
-    name: $name,
-    target: "branch",
-    enforcement: "active",
-    conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
-    rules: [{type: "pull_request", parameters: {
-      required_approving_review_count: 1,
-      require_code_owner_review: true,
-      dismiss_stale_reviews_on_push: false,
-      require_last_push_approval: false,
-      required_review_thread_resolution: false
-    }}]
-  }')"
-  if out="$(printf '%s' "$body" | gh api -X POST "repos/$SLUG/rulesets" --input - 2>&1)"; then
-    say "Branch rules: created \"$RULESET_NAME\" (one approval, from a code owner, to merge)"
-  elif plan_note "$out"; then
-    say "⚠️ Branch rules need a paid plan for private repos, so $SLUG has no required approval. Make it public or upgrade, then run this again."
+  found="" found_review=""
+  if printf '%s\n' "$rulesets" | cut -f2- | grep -qxF "$RULESET_NAME"; then
+    found="$RULESET_NAME" found_review=true
   else
-    warn "Could not create the branch rule: $out"
+    while IFS="$(printf '\t')" read -r id name; do
+      [ -n "$id" ] || continue
+      detail="$(gh api "repos/$SLUG/rulesets/$id" 2> /dev/null)" || continue
+      review="$(printf '%s' "$detail" | jq -r --arg b "refs/heads/$DEFAULT_BRANCH" '
+        select(any(.conditions.ref_name.include[]?; . == "~DEFAULT_BRANCH" or . == $b))
+        | [.rules[]? | select(.type == "pull_request")] | if length == 0 then empty
+          else (any(.[]; .parameters.require_code_owner_review == true)) end' 2> /dev/null)"
+      if [ -n "$review" ]; then
+        found="$name" found_review="$review"
+        break
+      fi
+    done << EOT
+$rulesets
+EOT
+  fi
+  if [ -z "$found" ] && [ -n "$DEFAULT_BRANCH" ] && protection="$(gh api "repos/$SLUG/branches/$DEFAULT_BRANCH/protection" 2> /dev/null)"; then
+    found="branch protection"
+    found_review="$(printf '%s' "$protection" | jq -r '.required_pull_request_reviews.require_code_owner_reviews == true' 2> /dev/null)"
+  fi
+
+  if [ -n "$found" ]; then
+    already_have "$found" "$found_review"
+  else
+    body="$(jq -n --arg name "$RULESET_NAME" '{
+      name: $name,
+      target: "branch",
+      enforcement: "active",
+      conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+      rules: [{type: "pull_request", parameters: {
+        required_approving_review_count: 1,
+        require_code_owner_review: true,
+        dismiss_stale_reviews_on_push: false,
+        require_last_push_approval: false,
+        required_review_thread_resolution: false
+      }}]
+    }')"
+    if out="$(printf '%s' "$body" | gh api -X POST "repos/$SLUG/rulesets" --input - 2>&1)"; then
+      say "Branch rules: created \"$RULESET_NAME\" (one approval, from a code owner, to merge)"
+    elif plan_note "$out"; then
+      say "$PLAN_WARNING"
+    else
+      warn "Could not create the branch rule: $out"
+    fi
   fi
 fi
 

@@ -13,6 +13,10 @@ type Setup = {
   labels?: string[];
   rulesets?: string[];
   rulesetsForbidden?: boolean;
+  forbiddenMessage?: string;
+  rulesetDetail?: string;
+  protection?: string;
+  invitations?: string;
   autoMerge?: boolean;
   files?: Record<string, string>;
 };
@@ -36,7 +40,12 @@ function setup(opts: Setup = {}) {
   writeFileSync(join(state, "rulesets"), (opts.rulesets ?? []).map((l) => l + "\n").join(""));
   writeFileSync(join(state, "automerge"), opts.autoMerge ? "true\n" : "false\n");
   writeFileSync(join(state, "collaborators"), "");
-  if (opts.rulesetsForbidden) writeFileSync(join(state, "forbidden"), "");
+  if (opts.rulesetsForbidden) {
+    writeFileSync(join(state, "forbidden"), opts.forbiddenMessage ?? "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n");
+  }
+  if (opts.rulesetDetail) writeFileSync(join(state, "ruleset-detail"), opts.rulesetDetail);
+  if (opts.protection) writeFileSync(join(state, "protection"), opts.protection);
+  writeFileSync(join(state, "invitations"), opts.invitations ?? "");
 
   // Answers from the files in `state`, and records what was changed there, so a second
   // run sees what the first one did.
@@ -46,23 +55,22 @@ function setup(opts: Setup = {}) {
     `S="${state}"
 case "$*" in
   "api repos/ada/demo/collaborators/ada-bot") grep -qx ada-bot "$S/collaborators" ;;
-  "api repos/ada/demo/invitations"*) ;;
+  "api repos/ada/demo/invitations"*) printf '%s' "$(cat "$S/invitations")" ;;
   "api -X PUT repos/ada/demo/collaborators/ada-bot"*) echo ada-bot >> "$S/collaborators" ;;
+  "api repos/ada/demo/branches/main/protection")
+    [ -e "$S/protection" ] && cat "$S/protection" || { echo "gh: Branch not protected (HTTP 404)" >&2; exit 1; } ;;
+  "api repos/ada/demo/rulesets/"*)
+    if [ -e "$S/ruleset-detail" ]; then cat "$S/ruleset-detail"; else echo '{"conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"]}},"rules":[{"type":"pull_request","parameters":{"require_code_owner_review":true}}]}'; fi ;;
   "api repos/ada/demo/rulesets"*)
-    if [ -e "$S/forbidden" ]; then
-      echo '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}' >&2
-      exit 1
-    fi
-    cat "$S/rulesets" ;;
+    if [ -e "$S/forbidden" ]; then cat "$S/forbidden" >&2; exit 1; fi
+    awk '{printf "%s\\t%s\\n", NR, $0}' "$S/rulesets" ;;
   "api -X POST repos/ada/demo/rulesets"*)
-    if [ -e "$S/forbidden" ]; then
-      echo '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}' >&2
-      exit 1
-    fi
+    if [ -e "$S/forbidden" ]; then cat "$S/forbidden" >&2; exit 1; fi
     cat > "$S/ruleset-body.json"
     jq -r .name "$S/ruleset-body.json" >> "$S/rulesets" ;;
   "label list"*) cat "$S/labels" ;;
   "label create "*) echo "$3" >> "$S/labels" ;;
+  "repo view --json defaultBranchRef"*) echo main ;;
   "repo view"*) cat "$S/automerge" ;;
   "repo edit --enable-auto-merge") echo true > "$S/automerge" ;;
   *) echo "fake gh: unexpected call: $*" >&2; exit 1 ;;
@@ -234,4 +242,56 @@ test("the pre-commit hook runs the scripts that exist and refuses on failure", (
   assert.equal(r.code, 0);
   assert.match(r.stdout, /passed: format test/);
   assert.doesNotMatch(r.stdout, /typecheck/);
+});
+
+test("a differently named ruleset that requires a pull request counts as branch rules", () => {
+  const t = setup({ rulesets: ["Protect main"] });
+  const r = t.go();
+  assert.ok(!t.calls().some((c) => c.startsWith("api -X POST")));
+  assert.match(r.stdout, /Branch rules already present \(Protect main\)/);
+  assert.doesNotMatch(r.stdout, /⚠️/);
+});
+
+test("an existing rule without code owner review is reported, not changed", () => {
+  const detail = '{"conditions":{"ref_name":{"include":["refs/heads/main"]}},"rules":[{"type":"pull_request","parameters":{"require_code_owner_review":false}}]}';
+  const t = setup({ rulesets: ["Protect main"], rulesetDetail: detail });
+  const r = t.go();
+  assert.ok(!t.calls().some((c) => c.startsWith("api -X POST")));
+  assert.match(r.stdout, /⚠️ .*does not require a code owner/);
+});
+
+test("a ruleset for other branches does not count", () => {
+  const detail = '{"conditions":{"ref_name":{"include":["refs/heads/release"]}},"rules":[{"type":"pull_request","parameters":{}}]}';
+  const t = setup({ rulesets: ["Release rules"], rulesetDetail: detail });
+  t.go();
+  assert.ok(t.calls().some((c) => c.startsWith("api -X POST")));
+});
+
+test("classic branch protection counts as branch rules", () => {
+  const t = setup({ protection: '{"required_pull_request_reviews":{"require_code_owner_reviews":true}}' });
+  const r = t.go();
+  assert.ok(!t.calls().some((c) => c.startsWith("api -X POST")));
+  assert.match(r.stdout, /Branch rules already present \(branch protection\)/);
+});
+
+test("labels are compared without regard to case", () => {
+  const t = setup({ labels: ["Bug"] });
+  t.go();
+  assert.ok(!t.calls().some((c) => c.startsWith("label create bug ")));
+  assert.equal(t.calls().filter((c) => c.startsWith("label create ")).length, allLabels.length - 1);
+});
+
+test("a 403 that is not about the plan is a failure", () => {
+  const t = setup({ rulesetsForbidden: true, forbiddenMessage: "gh: Resource not accessible by personal access token (HTTP 403)\n" });
+  const r = t.go();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /⚠️ Could not read the repo's branch rules/);
+  assert.doesNotMatch(r.stdout, /paid plan/);
+});
+
+test("a pending invitation for the bot is not sent again", () => {
+  const t = setup({ invitations: "ada-bot\n" });
+  const r = t.go();
+  assert.ok(!t.calls().some((c) => c.startsWith("api -X PUT")));
+  assert.match(r.stdout, /invitation for ada-bot is already sent/);
 });
