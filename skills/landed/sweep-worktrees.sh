@@ -5,7 +5,7 @@
 # use by a running process is kept and says why, with its pull request. Both
 # modes fetch from origin first.
 #
-# Files git ignores (node_modules, layout-report/, video/out/) are not checked:
+# Files git ignores, such as node_modules, are not checked:
 # a merged worktree's ignored files go with it.
 
 set -euo pipefail

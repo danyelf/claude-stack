@@ -15,7 +15,8 @@ its own.
 ## What to look for
 
 The list lives in the project's `REVIEW.md`, at the repo root. A project without one uses the
-general list in `${CLAUDE_PLUGIN_ROOT}/templates/REVIEW.md`.
+general list in `${CLAUDE_PLUGIN_ROOT}/templates/REVIEW.md`. Give the reviewer the list's full path,
+with the plugin root filled in: a subagent can't resolve it.
 
 ## Dispatch
 

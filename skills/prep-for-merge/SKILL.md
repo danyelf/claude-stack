@@ -62,6 +62,7 @@ One comment per round. Its first line is exactly:
 Reviewed up to `<short sha, as GitHub shows it: 7 characters>`
 ```
 
-That line is what the review-freshness check reads; it counts the commits after it. Then one line
+That line is what the review-freshness check reads (`new-project` adds it to a repo); it counts the
+commits after it. Then one line
 per finding: what it was, and what became of it (fixed in `<short sha>`, declined because ..., or
 asked of the owner). Nothing in it reads as an approval: merging is the owner's call.
