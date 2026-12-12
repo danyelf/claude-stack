@@ -134,7 +134,7 @@ shows only a 2,000-character preview. The rules must stay under the cap, and a t
 
 ### Skills
 
-The first three skills come over from the current machine, made general:
+All three skills come over from the current machine, made general:
 
 - **prep-for-merge.** It loses its board steps (the board's own skill says when to post a status).
   Otherwise it stays as it is: rebase, two reviews in parallel, act on findings, the "Reviewed up
@@ -144,8 +144,6 @@ The first three skills come over from the current machine, made general:
   falling back to a short general list when a project has none.
 - **landed.** Leave the worktree, sweep merged worktrees, update main, clear the `in-progress`
   label. It includes the sweep script, with the fix for worktrees that have no branch.
-- **briefing-helpers.** What every brief to a subagent has to say. It is a skill, not part of
-  `rules.md`, because only sessions that start helpers need it.
 
 The rest of the workflow is text in `rules.md`, not more skills: starting from an issue, notes and
 pictures on issues and pull requests, preview links, and asking the owner for review when handing
