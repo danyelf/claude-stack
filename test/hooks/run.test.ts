@@ -53,19 +53,32 @@ test("block still blocks", () => {
   assert.match(r.stderr, /BLOCKED/);
 });
 
+// The warning arrives as {"systemMessage": "⚠️ …"} on stdout.
+function warning(r: { stdout: string }): string {
+  return JSON.parse(r.stdout).systemMessage;
+}
+
 test("crash passes with a warning", () => {
   const dir = plugin({ crasher: "exit 3" });
   const r = runStack(dir, "crasher");
   assert.equal(r.code, 0);
-  assert.match(r.stderr, /^⚠️.*crasher.*3/m);
+  assert.match(warning(r), /^⚠️.*crasher.*3/);
 });
 
-test("missing jq passes with a warning", () => {
+test("missing jq passes with a warning, still valid JSON", () => {
   const dir = plugin({ blocker: "exit 2" });
   const empty = tempDir();
   const r = runStack(dir, "blocker", {}, { PATH: empty });
   assert.equal(r.code, 0);
-  assert.match(r.stderr, /^⚠️.*jq/m);
+  assert.match(warning(r), /^⚠️.*jq/);
+});
+
+test("a hook name with quotes and backslashes still gives valid JSON without jq", () => {
+  const dir = plugin({});
+  const empty = tempDir();
+  const r = runStack(dir, 'we"ird\\name', {}, { PATH: empty });
+  assert.equal(r.code, 0);
+  assert.ok(warning(r).includes('we"ird\\name'));
 });
 
 test("missing perl passes with a warning for a hook that needs it", () => {
@@ -75,14 +88,14 @@ test("missing perl passes with a warning for a hook that needs it", () => {
   symlinkSync(jq, join(bin, "jq"));
   const r = runStack(dir, "enforce-venv", {}, { PATH: bin });
   assert.equal(r.code, 0);
-  assert.match(r.stderr, /^⚠️.*perl/m);
+  assert.match(warning(r), /^⚠️.*perl/);
 });
 
 test("a hook that is not there passes with a warning", () => {
   const dir = plugin({});
   const r = runStack(dir, "nothing");
   assert.equal(r.code, 0);
-  assert.match(r.stderr, /^⚠️.*nothing/m);
+  assert.match(warning(r), /^⚠️.*nothing/);
 });
 
 test("works with no config file at all", () => {
