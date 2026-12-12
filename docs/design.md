@@ -1,0 +1,277 @@
+# claude-stack: design
+
+Status: approved, 2026-12-12.
+
+## Why
+
+One person works with Claude Code across several repos and wants every session, on every machine
+and in every new project, to follow the same working rules. Today those rules, the skills that carry
+them out and the hooks that enforce them sit loose in one machine's `~/.claude`:
+
+- They have no history. A fix to one script could not be committed anywhere.
+- They don't reach a second machine. There, commits come out under the owner's name instead of the
+  bot account's, and the skills are missing.
+- Copies kept inside repos drift: a fix reaches one copy and not the others.
+
+claude-stack is a Claude Code plugin that carries those rules, skills and hooks. With it, a new
+machine or a new project starts out working the same way as the others.
+
+## The workflow it carries
+
+In outline (the rules file says it in full):
+
+- Everything lives in git. Sessions work in worktrees, never in a repo's primary checkout.
+- Claude commits and posts as a **bot account**, separate from the **owner**. Claude's past
+  decisions are then never attributed to the owner, and the owner can review and approve Claude's
+  pull requests, which GitHub forbids for your own.
+- Work starts from an issue. Claude leaves notes and pictures on the issue while working out the
+  problem, then on the pull request while building, and adds tests that pin down the behaviour.
+  Every pull request gets a preview build, and Claude offers links to the exact view to check.
+- The owner reviews the plan and the behaviour. When it looks right, the owner says "prep for
+  merge". Claude then rebases, runs a correctness review and a duplication-and-design review, acts
+  on the findings, and repeats until both come back clean.
+- Only the owner approves. Approval merges the pull request, and the merge deploys.
+- Periodically: an architecture review (logged errors, work that was harder than expected, slow
+  tests) and an audit of the last two weeks (what worked, what Claude kept retrying, whether the
+  rules and permissions need to change).
+
+## Goals
+
+- **One home.** Rules, skills and hooks live in this repo, under version control.
+- **New machine:** a short, documented sequence takes a machine from a fresh install to one where
+  commits are authored by the bot and every skill and hook is present. Running it again changes
+  nothing.
+- **New project:** one command gives a repo the files and GitHub settings the workflow needs.
+- **General.** Nothing in the repo names a particular person, account or project, so anyone can
+  install it with their own names.
+
+## Non-goals
+
+- Claude Code cloud sessions. They don't read the user's `settings.json`, and they're left for
+  later.
+- The status board. The owner's board is a separate repo with its own plugin. This kit must work
+  without it and must not mention it.
+- Machine preferences: terminal integration, status line, voice, and recording tools such as
+  HypAware. They stay in each machine's own settings, or are listed as extra installs in the
+  owner's private config.
+- The architecture review and audit skills. They belong here, but they're designed separately,
+  after the kit exists.
+
+## Anti-goals
+
+These would make it a failure even if it worked:
+
+- A copy of a rule or skill living anywhere else, in a project repo or on a branch. That is the
+  drift this replaces.
+- A personal name, account, email or project name in the repo. The test under "Keeping it general"
+  enforces this.
+- A secret in the repo or the gist: tokens stay where each machine keeps them.
+- A setup step that fails quietly. Every step that can't finish, such as a sign-in or an update
+  that couldn't reach GitHub, says so.
+
+## Approaches considered
+
+1. **Link files into `~/.claude` from a repo.** Simple, and it covers settings and CLAUDE.md
+   directly. But Claude Code rewrites `settings.json` itself, so a linked copy keeps showing changes
+   nobody made. The owner also trusts a plugin more than links.
+2. **A Claude Code plugin (chosen).** Claude Code installs it and updates it. It can carry skills,
+   hooks and agents, and a start hook can load the rules into every session. It can't carry
+   CLAUDE.md or settings, so a setup script covers those few items.
+3. **A GitHub template repo for new projects.** It is copied once and then drifts, which is the
+   problem this replaces.
+
+## Design
+
+### The repo
+
+One public repo is both the plugin and the marketplace that offers it.
+Claude Code installs plugins from a marketplace, and here the marketplace lists just this one
+plugin, with `"source": "./"`.
+
+```
+.claude-plugin/plugin.json        the plugin
+.claude-plugin/marketplace.json   the marketplace, listing the plugin at ./
+rules.md                          the workflow rules, loaded at every session start
+hooks/hooks.json                  hook registrations
+hooks/*.sh, hooks/heredoc.pl      the hooks
+skills/<name>/SKILL.md            prep-for-merge, drift-review, landed, …
+scripts/setup-machine             once per machine
+scripts/new-project               once per repo
+templates/                        files new-project writes into a repo
+config.example                    what the private config holds
+test/                             the name check, hook tests
+docs/design.md                    this file
+```
+
+`plugin.json` sets no `version`, so installs follow the latest commit on main.
+
+### Names come from config
+
+The text says "the owner" and "the bot account" throughout. The owner's private config, a secret
+GitHub gist, holds the real values:
+
+- the owner's name and GitHub login;
+- the bot's GitHub login;
+- the commit author name and email;
+- where this machine keeps the bot's token;
+- extra plugins and tools to install on a new machine.
+
+`setup-machine` copies the config to `~/.config/claude-stack/config`, which the hooks read. The
+session start hook opens the rules with one line that names them, for example: "The owner is Ada
+(GitHub `ada`). The bot account is `ada-bot`."
+
+The rules are filled in only through this line, never by placeholders. Claude Code reads skill
+files as written, so a placeholder would show up literally in some places and not in others.
+
+### Rules at session start
+
+`rules.md` replaces the user's global CLAUDE.md. A `SessionStart` hook prints it as
+`additionalContext`, after the line naming the owner and bot. The hook runs on every matcher:
+startup, resume, clear and compact.
+
+Claude Code caps hook text at **10,000 characters**. Beyond that, it saves the text to a file and
+shows only a 2,000-character preview. The rules must stay under the cap, and a test checks it.
+
+### Skills
+
+All three skills come over from the current machine, made general:
+
+- **prep-for-merge.** It loses its board steps (the board's own skill says when to post a status).
+  Otherwise it stays as it is: rebase, two reviews in parallel, act on findings, the "Reviewed up
+  to" comment, at most three rounds.
+- **drift-review.** It keeps how a review is run: a fresh reviewer, checked findings, a numbered
+  list. What to look for moves to each project's `REVIEW.md`. The skill reads it from there,
+  falling back to a short general list when a project has none.
+- **landed.** Leave the worktree, sweep merged worktrees, update main, clear the `in-progress`
+  label. It includes the sweep script, with the fix for worktrees that have no branch.
+
+The rest of the workflow is text in `rules.md`, not more skills: starting from an issue, notes and
+pictures on issues and pull requests, preview links, and asking the owner for review when handing
+back. (Builder's call.)
+
+Skills are named with the plugin's prefix (`claude-stack:landed`) and still trigger from their
+descriptions.
+
+### Hooks
+
+Registered in `hooks/hooks.json`, and referring to their scripts through `${CLAUDE_PLUGIN_ROOT}`:
+
+| Hook | When | Does |
+|---|---|---|
+| session start | SessionStart | loads the rules; sets the session's environment (below) |
+| enforce-worktree | before Bash | blocks creating or switching branches in a primary checkout |
+| enforce-pkg-manager | before Bash | blocks the wrong package manager when a lockfile says which |
+| enforce-venv | before Bash | rewrites bare `python` and `pip` to the project's environment |
+| pre-commit-build-check | before Bash | blocks commit and push while the project fails to build |
+| nag-python-shape | after Bash | tells Claude to write scripts to files, after the command has run |
+| worktree-install | after EnterWorktree | installs dependencies in a new worktree |
+
+`heredoc.pl` is shared by the Bash hooks, so that text inside a heredoc is never read as a command.
+
+Hooks run on every command, so a broken one gets in the way of everything. Two safeguards:
+
+- **Every hook has tests:** sample hook inputs, and what it must block, allow or rewrite, run in
+  CI.
+- **Each hook can be switched off** by name in the private config, without uninstalling the plugin.
+  A hook that fails on its own error lets the command through and says so, rather than blocking.
+
+### The bot's identity
+
+For Claude to act as the bot in a repo, two things have to be true in that repo:
+
+- **Commits** carry the bot's author name and email.
+- **GitHub** calls (`gh`) use the bot's token. They do so only in repos marked
+  `git config claude.bot true`, so a repo that isn't the owner's never gets posts from the bot.
+
+Today a shell wrapper around `claude` sets the token, and `env` in `settings.json` sets the author
+plus the git settings beside it (`commit.gpgsign=false`, through `GIT_CONFIG_*`). The plan is for
+the session start hook to do all of it, by writing `export` lines to `$CLAUDE_ENV_FILE`. Claude Code
+applies that file to every later Bash command in the session. This needs confirming for a plugin's
+hook (see "To confirm"). If it doesn't work, `setup-machine` puts the variables in `settings.json`
+and installs the wrapper instead.
+
+Both work as they do today (builder's call, kept to match current behaviour):
+
+- The author is set for the whole session, in every repo, so Claude's commits anywhere carry the
+  bot's name.
+- The repo mark is checked once, in the folder where the session starts. A session that starts in
+  a marked repo keeps the bot's token even when it works in another repo. So the promise is about
+  where a session *starts*: a session started outside a marked repo never posts as the bot.
+
+### setup-machine
+
+It assumes Claude Code is installed and the owner is signed in to `gh`. Each step checks before it
+acts, so a second run changes nothing:
+
+1. Fetch the config gist, by id or URL, and write it to `~/.config/claude-stack/config`.
+2. Check that the bot's token file exists and that GitHub reads it as the bot. If not, say how to
+   make one, and stop.
+3. Run `gh auth setup-git`, so Claude Code's background updates can reach GitHub.
+4. `claude plugin marketplace add <owner>/<repo>`, read from the clone's own `origin`, then install the plugin at user scope, and
+   turn on automatic updates. They are off by default for marketplaces not run by Anthropic.
+5. Install the config's extra plugins and tools.
+6. Merge the permissions list into `~/.claude/settings.json`, adding missing entries and removing
+   none.
+7. Print what it did, and what it couldn't.
+
+Which allowed commands belong in the kit, and which belong to one machine, is sorted while
+building.
+
+### new-project
+
+Run inside a repo, local and on GitHub, that the owner owns:
+
+- marks it for the bot (`git config claude.bot true`), and adds the bot as a collaborator;
+- creates the issue labels: type, priority and `in-progress`;
+- writes a `CODEOWNERS` file naming the owner, and requires a code owner's approval to merge, so the
+  bot's approval never counts; turns on auto-merge. Where the repo's plan doesn't allow branch
+  rules (private repos on a free plan), it says so;
+- adds the "Review freshness" check, which counts commits after the last ``Reviewed up to `sha` ``
+  comment. The owner's main project already has one; it comes over as it is, made general;
+- writes a starter pre-commit hook that runs the project's own format, typecheck and test commands,
+  and points git at it. Like `AGENTS.md`, it belongs to the project from then on: what it checks is
+  the project's business, so it isn't a copy that can drift;
+- writes a short `AGENTS.md` (with `CLAUDE.md` as `@AGENTS.md`), a starter `REVIEW.md` and a
+  `.claude/settings.json`;
+- prints the steps it can't do, such as connecting the repo to Cloudflare for preview builds.
+
+It is safe to run on an existing repo: it adds what's missing and leaves alone what's there.
+
+### Keeping it general
+
+A test fails when any file in the repo contains a name from a list kept outside the repo. Its
+first entries are the owner's name, the bot's login and the owner's project names. The test reads
+the list from the private config, so the list itself never appears in the repo. A pre-push hook in
+this repo runs it on every push. CI runs it too, reading the list from an Actions secret, and skips
+it with a notice where the secret isn't available (pull requests from forks).
+
+Exempt: the metadata files whose format requires the publisher's name. These are
+`marketplace.json`'s `owner`, `plugin.json`'s `author` and `repository`, and the `LICENSE`
+copyright line. They name who publishes the kit, not whom it serves. (Builder's call.)
+
+## Moving the current machine over
+
+1. Build the plugin from the current `~/.claude` files, with the names taken out.
+2. Install it. Remove the same hooks from `~/.claude/settings.json`, and move
+   `~/.claude/CLAUDE.md` and `~/.claude/skills/{landed,drift-review,prep-for-merge}` aside.
+3. Check a session in the owner's main project and one in a second repo: the rules load, the hooks block what they
+   should, and the bot's commits and posts are the bot's.
+4. Delete the old copies: the scripts in other repos, and the copies set aside in step 2.
+
+The status board becomes its own plugin in its own repo, as separate work.
+
+## Left to the builder
+
+- The exact text of `rules.md`, kept under the cap.
+- The format of the config file.
+- How the hooks find their own files and the config.
+- Which permissions go in the kit.
+
+## To confirm before building on it
+
+- A plugin's `SessionStart` hook can write `$CLAUDE_ENV_FILE`, and the variables reach Bash
+  commands.
+- A command hook's `SessionStart` runs again after compaction and `/clear`.- One `.claude-plugin/` folder can hold both `plugin.json` and `marketplace.json`, with the plugin
+  at `./`.
+- `claude plugin` commands can turn on automatic updates for a marketplace, without the interactive
+  menu.
