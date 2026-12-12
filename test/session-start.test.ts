@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { run, tempDir, writeConfig } from "./helpers.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -24,6 +25,8 @@ type Setup = {
   config?: Record<string, string> | null;
   tokenFile?: string | null;
   envFile?: boolean;
+  onlyConfig?: Record<string, string>;
+  path?: string;
 };
 
 function runHook(setup: Setup = {}) {
@@ -34,6 +37,8 @@ function runHook(setup: Setup = {}) {
   const configPath =
     setup.config === null
       ? join(dir, "no-such-config")
+      : setup.onlyConfig
+      ? writeConfig(dir, setup.onlyConfig)
       : writeConfig(dir, {
           OWNER_NAME: "Ada",
           OWNER_LOGIN: "ada",
@@ -47,16 +52,20 @@ function runHook(setup: Setup = {}) {
   const env: Record<string, string> = { CLAUDE_STACK_CONFIG: configPath };
   if (setup.envFile === false) env.CLAUDE_ENV_FILE = "";
   else env.CLAUDE_ENV_FILE = envFile;
+  if (setup.path !== undefined) env.PATH = setup.path;
   const result = run(hook, [], {
     input: JSON.stringify({ source: "startup", cwd }),
     env,
     cwd: dir,
   });
-  const context: string = result.stdout
-    ? JSON.parse(result.stdout).hookSpecificOutput.additionalContext
-    : "";
+  let json: any = null;
+  try {
+    json = JSON.parse(result.stdout);
+  } catch {}
+  const context: string = json ? json.hookSpecificOutput.additionalContext : result.stdout;
+  const systemMessage: string = json?.systemMessage ?? "";
   const envText = existsSync(envFile) ? readFileSync(envFile, "utf8") : "";
-  return { result, context, envText, dir, tokenPath };
+  return { result, context, systemMessage, envText, dir, tokenPath };
 }
 
 test("loads the rules", () => {
@@ -87,10 +96,47 @@ test("sets the author", () => {
 });
 
 test("quotes the author values for the shell", () => {
-  const { dir, envText } = runHook();
+  const { dir } = runHook({ config: { AUTHOR_NAME: "Ada's \"Claude\" $HOME" } });
   const check = run("bash", ["-c", `source "${join(dir, "env")}"; printf '%s|%s' "$GIT_AUTHOR_NAME" "$GIT_AUTHOR_EMAIL"`]);
-  assert.equal(check.stdout, "Claude (for Ada)|ada+claude@example.com");
-  assert.ok(envText.length > 0);
+  assert.equal(check.stdout, "Ada's \"Claude\" $HOME|ada+claude@example.com");
+});
+
+test("partial config", () => {
+  const { result, context, systemMessage } = runHook({
+    onlyConfig: { OWNER_NAME: "Ada", AUTHOR_NAME: "A", AUTHOR_EMAIL: "a@example.com" },
+  });
+  assert.equal(result.code, 0);
+  assert.ok(context.includes(firstHeading));
+  assert.ok(!context.includes("The owner is"));
+  const warnings = context.split("\n").filter((line) => line.startsWith("⚠️"));
+  assert.equal(warnings.length, 1);
+  assert.ok(warnings[0].includes("OWNER_LOGIN") && warnings[0].includes("BOT_LOGIN"));
+  assert.ok(systemMessage.includes("OWNER_LOGIN"));
+});
+
+test("no jq", () => {
+  const bin = tempDir();
+  symlinkSync(execFileSync("which", ["dirname"], { encoding: "utf8" }).trim(), join(bin, "dirname"));
+  const { result, context } = runHook({ path: bin });
+  assert.equal(result.code, 0);
+  assert.ok(context.startsWith("⚠️"));
+  assert.ok(context.includes("jq"));
+});
+
+test("token file with only whitespace", () => {
+  const repo = gitRepo(join(tempDir(), "repo"), true);
+  const { context, envText } = runHook({ cwd: repo, tokenFile: " \n\n" });
+  assert.ok(context.split("\n").some((line) => line.startsWith("⚠️")));
+  assert.doesNotMatch(envText, /GH_TOKEN/);
+});
+
+test("marked repo, no CLAUDE_ENV_FILE", () => {
+  const repo = gitRepo(join(tempDir(), "repo"), true);
+  const { result, context, systemMessage } = runHook({ cwd: repo, envFile: false });
+  assert.equal(result.code, 0);
+  assert.ok(context.includes(firstHeading));
+  assert.ok(context.split("\n").some((line) => line.startsWith("⚠️") && line.includes("CLAUDE_ENV_FILE")));
+  assert.ok(systemMessage.includes("CLAUDE_ENV_FILE"));
 });
 
 test("token in a marked repo", () => {

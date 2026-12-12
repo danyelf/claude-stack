@@ -11,7 +11,7 @@ warnings=""
 warn() { warnings="${warnings}⚠️ $1"$'\n'; }
 
 if ! command -v jq >/dev/null 2>&1; then
-  echo "⚠️ claude-stack: jq is not installed, so the working rules were not loaded." >&2
+  echo "⚠️ claude-stack: jq is not installed, so the working rules, author and token were not set."
   exit 0
 fi
 
@@ -32,9 +32,11 @@ if [ ! -f "$config_file" ]; then
   warn "claude-stack: no config at $config_file, so the owner and bot are not named and no author is set. Run setup-machine."
 else
   missing=""
-  for key in OWNER_NAME OWNER_LOGIN BOT_LOGIN AUTHOR_NAME AUTHOR_EMAIL; do
-    [ -n "$(stack_config "$key")" ] || missing="$missing $key"
-  done
+  [ -n "$owner_name" ] || missing="$missing OWNER_NAME"
+  [ -n "$owner_login" ] || missing="$missing OWNER_LOGIN"
+  [ -n "$bot_login" ] || missing="$missing BOT_LOGIN"
+  [ -n "$author_name" ] || missing="$missing AUTHOR_NAME"
+  [ -n "$author_email" ] || missing="$missing AUTHOR_EMAIL"
   [ -z "$missing" ] || warn "claude-stack: the config at $config_file is missing:$missing. Run setup-machine."
 fi
 if [ -n "$owner_name" ] && [ -n "$owner_login" ] && [ -n "$bot_login" ]; then
@@ -42,7 +44,12 @@ if [ -n "$owner_name" ] && [ -n "$owner_login" ] && [ -n "$bot_login" ]; then
 fi
 
 env_file="${CLAUDE_ENV_FILE:-}"
-if [ -n "$env_file" ]; then
+marked=""
+# --local also reads a worktree's main repo, and ignores a global setting.
+[ "$(git -C "$cwd" config --local --get claude.bot 2>/dev/null)" = "true" ] && marked=1
+if [ -z "$env_file" ]; then
+  [ -z "$marked" ] || warn "claude-stack: CLAUDE_ENV_FILE is not set, so the bot's token and the commit author could not be set."
+else
   {
     if [ -n "$author_name" ] && [ -n "$author_email" ]; then
       printf 'export GIT_AUTHOR_NAME=%q\n' "$author_name"
@@ -53,14 +60,15 @@ if [ -n "$env_file" ]; then
       printf 'export GIT_CONFIG_KEY_0=commit.gpgsign\n'
       printf 'export GIT_CONFIG_VALUE_0=false\n'
     fi
-    # --local also reads a worktree's main repo, and ignores a global setting.
-    if [ "$(git -C "$cwd" config --local --get claude.bot 2>/dev/null)" = "true" ]; then
+    if [ -n "$marked" ]; then
+      token=""
+      [ -z "$token_file" ] || token="$(tr -d '[:space:]' < "$token_file" 2>/dev/null)"
       if [ -z "$token_file" ]; then
         warn "claude-stack: this repo is marked for the bot, but BOT_TOKEN_FILE is not set in the config, so gh runs as you."
-      elif [ ! -s "$token_file" ]; then
+      elif [ -z "$token" ]; then
         warn "claude-stack: this repo is marked for the bot, but the token file $token_file is missing or empty, so gh runs as you."
       else
-        printf 'export GH_TOKEN=%q\n' "$(tr -d '\r\n' < "$token_file")"
+        printf 'export GH_TOKEN=%q\n' "$token"
       fi
     fi
   } >> "$env_file" 2>/dev/null || warn "claude-stack: could not write to $env_file, so no author or token is set."
@@ -74,6 +82,9 @@ context=""
 [ -z "$warnings" ] || context="$context$warnings"$'\n'
 context="$context$rules"
 
-jq -n --arg c "$context" \
-  '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}' 2>/dev/null
+if ! jq -n --arg c "$context" --arg w "$warnings" \
+  '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}
+   + (if $w == "" then {} else {systemMessage: $w} end)' 2>/dev/null; then
+  echo "⚠️ claude-stack: could not build the hook output, so the working rules were not loaded."
+fi
 exit 0
