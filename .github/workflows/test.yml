@@ -12,11 +12,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Require the names secret on pushes
+        if: github.event_name == 'push'
+        run: |
+          if [ -z "$FORBIDDEN_NAMES" ]; then
+            echo "⚠️ The STACK_FORBIDDEN_NAMES secret is empty or missing, so the name check would be skipped. Add it in the repo's secrets."
+            exit 1
+          fi
       - run: npm test
       - name: Validate the plugin
         run: |
           if npm install -g @anthropic-ai/claude-code; then
             claude plugin validate .
           else
-            echo "Notice: could not install the Claude Code CLI, so plugin validation was skipped."
+            echo "⚠️ Could not install the Claude Code CLI, so plugin validation was skipped."
           fi
