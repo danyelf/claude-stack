@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fakeBin, run, tempDir } from "./helpers.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -211,4 +211,40 @@ test("reports what it couldn't do", () => {
   const r = s.exec();
   assert.equal(r.code, 1);
   assert.match(r.stdout + r.stderr, /⚠️.*marketplace add/);
+});
+
+test("a failed write gives a warning and exit 1", () => {
+  const s = setup();
+  const claudeDir = join(s.home, ".claude");
+  mkdirSync(join(claudeDir, "plugins"), { recursive: true });
+  chmodSync(claudeDir, 0o555);
+  try {
+    const r = s.exec();
+    assert.equal(r.code, 1);
+    assert.match(r.stdout + r.stderr, /⚠️.*writing .*settings\.json failed/);
+    assert.doesNotMatch(r.stdout, /already (on|in)/);
+    assert.equal(existsSync(s.settingsPath), false);
+  } finally {
+    chmodSync(claudeDir, 0o755);
+  }
+});
+
+test("settings that hold everything but are formatted differently stay byte-identical", () => {
+  const original = JSON.stringify({
+    permissions: { allow: [...kit].reverse() },
+    extraKnownMarketplaces: { "claude-stack": { autoUpdate: true, source: { repo: "ada/claude-stack", source: "github" } } },
+  });
+  const s = setup({ settings: original });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(s.settingsPath), original);
+});
+
+test("permissions.allow of the wrong type gets an accurate warning and is left alone", () => {
+  const original = JSON.stringify({ permissions: { allow: "oops" } });
+  const s = setup({ settings: original });
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout + r.stderr, /⚠️.*wrong kind of value/);
+  assert.equal(s.read(s.settingsPath), original);
 });
