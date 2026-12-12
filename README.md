@@ -34,14 +34,17 @@ the session's environment file under `~/.claude`, so treat that folder as holdin
 3. Clone this repo and run `scripts/setup-machine <your gist's id or URL>`.
 
 It checks the token, installs the plugin with automatic updates on, installs your extra plugins and
-tools, and adds the kit's allowed commands to `~/.claude/settings.json`. It is safe to run again.
+tools, and adds the kit's allowed commands to `~/.claude/settings.json`. Claude may edit files
+without asking only under your config's `CODE_FOLDER`. It is safe to run again, and it never removes
+a permission you already have.
 
 ## A new project
 
 Inside a repo whose origin is on GitHub, run `scripts/new-project` from your clone of this repo.
 
 - **GitHub:** it marks the repo for the bot, invites the bot as a collaborator, creates the issue
-  labels, requires a code owner's approval to merge, and turns on auto-merge.
+  labels, requires a code owner's approval to merge (repo admins may merge their own pull requests
+  past it), and turns on auto-merge.
 - **Starter files:** it writes `AGENTS.md` (with `CLAUDE.md` pointing at it), `REVIEW.md`,
   `CODEOWNERS`, `.claude/settings.json`, a pre-commit hook, and the review-freshness and auto-merge
   workflows. It never overwrites a file that is already there. Commit the new files yourself.

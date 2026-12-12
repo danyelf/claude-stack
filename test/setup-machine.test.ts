@@ -179,6 +179,32 @@ test("merges permissions and keeps other keys", () => {
   }
 });
 
+test("allows file edits only under CODE_FOLDER", () => {
+  const s = setup({ gist: baseConfig("CODE_FOLDER=~/code/") });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const allow: string[] = JSON.parse(s.read(s.settingsPath)).permissions.allow;
+  // The config reader expands ~, so the rule holds the absolute home path.
+  assert.ok(allow.some((e) => /^Edit\(\/\/.+\/home\/code\/\*\*\)$/.test(e)), allow.join(" "));
+  assert.ok(allow.some((e) => /^Write\(\/\/.+\/home\/code\/\*\*\)$/.test(e)), allow.join(" "));
+  assert.ok(!allow.includes("Edit") && !allow.includes("Write"));
+});
+
+test("writes an absolute CODE_FOLDER with the double slash Claude Code expects", () => {
+  const s = setup({ gist: baseConfig("CODE_FOLDER=/work/src") });
+  s.exec();
+  const allow: string[] = JSON.parse(s.read(s.settingsPath)).permissions.allow;
+  assert.ok(allow.includes("Edit(//work/src/**)"), allow.join(" "));
+});
+
+test("allows no file edits without CODE_FOLDER", () => {
+  const s = setup();
+  s.exec();
+  const allow: string[] = JSON.parse(s.read(s.settingsPath)).permissions.allow;
+  assert.ok(!allow.some((e) => e.startsWith("Edit") || e.startsWith("Write")), allow.join(" "));
+  assert.ok(!allow.includes("Bash(git config:*)"));
+});
+
 test("creates settings.json when absent", () => {
   const s = setup();
   s.exec();

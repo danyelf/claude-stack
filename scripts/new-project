@@ -132,6 +132,9 @@ EOT
       target: "branch",
       enforcement: "active",
       conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+      # GitHub never lets the author approve their own pull request, so repo admins (role 5) may
+      # merge past the rule. The bot has write access, not admin, so it still needs the approval.
+      bypass_actors: [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "pull_request"}],
       rules: [{type: "pull_request", parameters: {
         required_approving_review_count: 1,
         require_code_owner_review: true,
@@ -141,7 +144,7 @@ EOT
       }}]
     }')"
     if out="$(printf '%s' "$body" | gh api -X POST "repos/$SLUG/rulesets" --input - 2>&1)"; then
-      say "Branch rules: created \"$RULESET_NAME\" (one approval, from a code owner, to merge)"
+      say "Branch rules: created \"$RULESET_NAME\" (one approval, from a code owner, to merge; admins may merge their own pull requests)"
     elif plan_note "$out"; then
       say "$PLAN_WARNING"
     else

@@ -122,6 +122,7 @@ test("requires code owner review", () => {
   assert.equal(rule.parameters.require_code_owner_review, true);
   assert.equal(rule.parameters.required_approving_review_count, 1);
   assert.deepEqual(body.conditions.ref_name.include, ["~DEFAULT_BRANCH"]);
+  assert.deepEqual(body.bypass_actors, [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "pull_request" }]);
 });
 
 test("leaves an existing ruleset alone", () => {

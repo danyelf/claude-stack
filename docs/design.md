@@ -212,7 +212,9 @@ acts, so a second run changes nothing:
    turn on automatic updates. They are off by default for marketplaces not run by Anthropic.
 5. Install the config's extra plugins and tools.
 6. Merge the permissions list into `~/.claude/settings.json`, adding missing entries and removing
-   none.
+   none. File edits are allowed only under the config's `CODE_FOLDER`, so settings and token files
+   elsewhere still ask. Git config may be read without asking but not changed, because one setting
+   (`claude.bot`) decides where the bot's token goes.
 7. Print what it did, and what it couldn't.
 
 Which allowed commands belong in the kit, and which belong to one machine, is sorted while
@@ -225,7 +227,8 @@ Run inside a repo, local and on GitHub, that the owner owns:
 - marks it for the bot (`git config claude.bot true`), and adds the bot as a collaborator;
 - creates the issue labels: type, priority and `in-progress`;
 - writes a `CODEOWNERS` file naming the owner, and requires a code owner's approval to merge, so the
-  bot's approval never counts; turns on auto-merge. Where the repo's plan doesn't allow branch
+  bot's approval never counts. Repo admins may merge past the rule, because GitHub never lets the
+  owner approve their own pull request; the bot isn't an admin. Turns on auto-merge. Where the repo's plan doesn't allow branch
   rules (private repos on a free plan), it says so;
 - adds the "Review freshness" check, which counts commits after the last ``Reviewed up to `sha` ``
   comment. The owner's main project already has one; it comes over as it is, made general;

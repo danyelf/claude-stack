@@ -166,8 +166,14 @@ while [ -n "$rest" ]; do
 done
 
 # --- 6. Permissions -------------------------------------------------------
-merge_settings --slurpfile kit "$ROOT/permissions.json" \
-  '.permissions.allow = ((.permissions.allow // []) as $have | $have + ($kit[0] - $have))'
+# File edits are allowed only under CODE_FOLDER, so settings and token files elsewhere still ask.
+# Claude Code reads a rule path starting with // as absolute and ~/ as under the home folder.
+folder="$(stack_config CODE_FOLDER)"
+folder="${folder%/}"
+case "$folder" in /*) folder="/$folder" ;; esac
+merge_settings --slurpfile kit "$ROOT/permissions.json" --arg folder "$folder" \
+  '(if $folder == "" then [] else ["Edit(\($folder)/**)", "Write(\($folder)/**)"] end) as $edits
+   | .permissions.allow = ((.permissions.allow // []) as $have | $have + (($kit[0] + $edits) - $have))'
 case $? in
   0) say "Added the kit's permissions to $SETTINGS." ;;
   1) say "Permissions already in $SETTINGS." ;;
