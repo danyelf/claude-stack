@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { run, tempDir, writeConfig } from "./helpers.ts";
+import { fakeBin, run, tempDir, writeConfig } from "./helpers.ts";
 
 const root = join(import.meta.dirname, "..");
 const hook = join(root, "hooks", "session-start.sh");
@@ -155,50 +155,67 @@ test("token in a worktree of a marked repo", () => {
   assert.match(envText, /^export GH_TOKEN=t0k$/m);
 });
 
-// What git would log in to GitHub with, in a session that loaded envText. The owner's own login
-// is stood in for by a helper in the global git config.
-function gitLogin(envText: string, before = ""): string {
+// Runs `script` as a session that loaded envText would, on a machine where the owner is logged in:
+// stand-ins for the owner's git helper, SSH key and GITHUB_TOKEN.
+function inSession(envText: string, script: string): string {
   const dir = tempDir();
   writeFileSync(join(dir, "env"), envText);
   writeFileSync(
     join(dir, "gitconfig"),
-    '[credential "https://github.com"]\n\thelper = "!f() { echo username=ada; echo password=owner; }; f"\n',
+    `[credential]
+\thelper = "!f() { echo username=ada; echo password=owner; }; f"
+[url "git@github.com:"]
+\tpushInsteadOf = https://github.com/
+`,
   );
-  const script = `unset GH_TOKEN GITHUB_TOKEN; export GIT_CONFIG_GLOBAL="${dir}/gitconfig"; . "${dir}/env"; ${before}
-    printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill`;
-  return run("bash", ["-c", script], { cwd: dir }).stdout;
+  fakeBin(dir, "ssh", "exit 1");
+  const env = {
+    GIT_CONFIG_GLOBAL: join(dir, "gitconfig"),
+    GIT_CONFIG_NOSYSTEM: "1",
+    GH_TOKEN: "",
+    GITHUB_TOKEN: "owner",
+    PATH: `${dir}:${process.env.PATH}`,
+  };
+  const { stdout } = run("bash", ["-c", `. "${dir}/env"; ${script}`], { cwd: dir, env });
+  return stdout + (existsSync(join(dir, "ssh.log")) ? "used ssh" : "");
 }
 
-test("git in a marked repo logs in with the token, and never as the owner without it", () => {
+const login = (host: string) => `printf 'protocol=https\\nhost=${host}\\n\\n' | git credential fill`;
+
+for (const host of ["github.com", "gist.github.com"]) {
+  test(`marked repo: git logs in to ${host} as the bot, or not at all`, () => {
+    const repo = gitRepo(join(tempDir(), "repo"), true);
+    const { envText } = runHook({ cwd: repo });
+    assert.match(inSession(envText, login(host)), /^password=t0k$/m);
+    assert.doesNotMatch(inSession(envText, `unset GH_TOKEN; ${login(host)}`), /password/);
+    const noToken = runHook({ cwd: repo, tokenFile: null }).envText;
+    assert.doesNotMatch(inSession(noToken, login(host)), /password/);
+  });
+}
+
+test("marked repo: git never uses SSH, and reads SSH addresses as HTTPS", () => {
   const repo = gitRepo(join(tempDir(), "repo"), true);
   const { envText } = runHook({ cwd: repo });
-  assert.match(gitLogin(envText), /^password=t0k$/m);
-  assert.doesNotMatch(gitLogin(envText, "unset GH_TOKEN;"), /password/);
-  assert.doesNotMatch(gitLogin(runHook({ cwd: repo, tokenFile: null }).envText), /password/);
-});
-
-test("SSH addresses for GitHub go over HTTPS in a marked repo", () => {
-  const repo = gitRepo(join(tempDir(), "repo"), true);
-  const { dir } = runHook({ cwd: repo });
   for (const url of ["git@github.com:ada/x.git", "ssh://git@github.com/ada/x.git"]) {
-    const shown = run("bash", ["-c", `. "${dir}/env"; git ls-remote --get-url ${url}`], { cwd: dir }).stdout.trim();
-    assert.equal(shown, "https://github.com/ada/x.git");
+    assert.equal(inSession(envText, `git ls-remote --get-url ${url}`).trim(), "https://github.com/ada/x.git");
   }
+  const push = "git init -q r; cd r; git commit -q --allow-empty -m x; git push https://github.com/ada/x.git HEAD:x";
+  assert.equal(inSession(envText, push), "");
+  assert.equal(inSession("", push), "used ssh");
 });
 
-test("git outside a marked repo keeps the owner's login", () => {
-  const { envText } = runHook({ cwd: gitRepo(join(tempDir(), "repo"), false) });
-  assert.match(gitLogin(envText), /^password=owner$/m);
-});
-
-test("gh in a marked repo gets a settings folder with no login, with or without the token", () => {
+test("marked repo: gh has no login but the bot's token", () => {
   const repo = gitRepo(join(tempDir(), "repo"), true);
-  for (const tokenFile of ["t0k", null]) {
-    const { envText, dir } = runHook({ cwd: repo, tokenFile });
-    assert.ok(envText.includes(`export GH_CONFIG_DIR=${join(dir, "gh")}\n`), envText);
-    assert.deepEqual(readdirSync(join(dir, "gh")), []);
-  }
-  assert.doesNotMatch(runHook({ cwd: gitRepo(join(tempDir(), "repo"), false) }).envText, /GH_CONFIG_DIR/);
+  const { envText, dir } = runHook({ cwd: repo });
+  assert.deepEqual(readdirSync(join(dir, "gh")), []);
+  const seen = inSession(envText, 'unset GH_TOKEN; echo "$GH_CONFIG_DIR|$GITHUB_TOKEN"').trim();
+  assert.equal(seen, `${join(dir, "gh")}|`);
+});
+
+test("unmarked repo: the owner's logins are left alone", () => {
+  const { envText } = runHook({ cwd: gitRepo(join(tempDir(), "repo"), false) });
+  assert.match(inSession(envText, login("github.com")), /^password=owner$/m);
+  assert.equal(inSession(envText, 'echo "$GH_CONFIG_DIR|$GITHUB_TOKEN|$GIT_SSH_COMMAND"').trim(), "|owner|");
 });
 
 test("no token outside a marked repo", () => {

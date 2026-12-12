@@ -17,9 +17,6 @@ git_setting() {
   git_settings=$((git_settings + 1))
 }
 
-# shellcheck disable=SC2016 # git runs this later, with the token of that moment
-token_helper='!f() { [ "$1" = get ] && [ -n "$GH_TOKEN" ] && printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f'
-
 if ! command -v jq >/dev/null 2>&1; then
   echo "⚠️ claude-stack: jq is not installed, so the working rules, author and token were not set."
   exit 0
@@ -75,24 +72,30 @@ else
     if [ -n "$marked" ]; then
       token=""
       [ -z "$token_file" ] || token="$(tr -d '[:space:]' < "$token_file" 2>/dev/null)"
-      if [ -z "$token_file" ]; then
-        warn "claude-stack: this repo is marked for the bot, but BOT_TOKEN_FILE is not set in the config, so gh and git can't reach GitHub."
-      elif [ -z "$token" ]; then
-        warn "claude-stack: this repo is marked for the bot, but the token file $token_file is missing or empty, so gh and git can't reach GitHub."
-      else
+      if [ -n "$token" ]; then
         printf 'export GH_TOKEN=%q\n' "$token"
+      else
+        problem="BOT_TOKEN_FILE is not set in the config"
+        [ -z "$token_file" ] || problem="the token file $token_file is missing or empty"
+        warn "claude-stack: this repo is marked for the bot, but $problem, so gh and git can't reach GitHub."
       fi
-      # Without the token, gh and git must fail rather than use the owner's login. gh looks in its
-      # settings folder, so it gets one with no login. git asks gh's helper, which reads the
-      # keychain whatever that folder says, so git gets a helper that knows only the token.
+      # Without the token, gh and git must fail, not use the owner's login. A settings folder with no
+      # login stops gh, but its git helper still reads the keychain, so git gets one that knows only
+      # the token.
       gh_dir="$(dirname "$config_file")/gh"
       mkdir -p "$gh_dir" 2>/dev/null || warn "claude-stack: could not create $gh_dir."
       printf 'export GH_CONFIG_DIR=%q\n' "$gh_dir"
+      printf 'export GITHUB_TOKEN=\n'
       printf 'export GIT_TERMINAL_PROMPT=0\n'
       printf 'export GIT_ASKPASS=false\n'
-      git_setting credential.https://github.com.helper ""
-      git_setting credential.https://github.com.helper "$token_helper"
-      # An SSH address would use the owner's key.
+      # shellcheck disable=SC2016 # git runs this later, with the token of that moment
+      token_helper='!f() { [ "$1" = get ] && [ -n "$GH_TOKEN" ] && printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f'
+      for host in github.com gist.github.com; do
+        git_setting "credential.https://$host.helper" ""
+        git_setting "credential.https://$host.helper" "$token_helper"
+      done
+      # SSH would use the owner's key, so it is off; the usual SSH addresses go over HTTPS instead.
+      printf 'export GIT_SSH_COMMAND=false\n'
       git_setting url.https://github.com/.insteadOf git@github.com:
       git_setting url.https://github.com/.insteadOf ssh://git@github.com/
     fi

@@ -8,8 +8,7 @@ project:
 - **Guard hooks** that keep work in worktrees and use the right package manager and Python
   environment.
 - **A bot account**: Claude commits and posts as the bot, never as the owner, so the owner can
-  review and approve Claude's pull requests. In a repo marked for the bot, a missing token stops
-  `gh` and `git` from reaching GitHub; they never fall back to the owner's login.
+  review and approve Claude's pull requests.
 
 The design is in [docs/design.md](docs/design.md).
 
