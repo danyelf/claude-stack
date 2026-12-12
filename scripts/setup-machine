@@ -1,0 +1,185 @@
+#!/bin/bash
+# Sets up a machine for claude-stack. Run it from a clone:
+#   scripts/setup-machine <gist id or URL>
+# Safe to run again: each step checks first and says when it was already done.
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$ROOT/lib/common.sh"
+FAILED=0
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+[ $# -eq 1 ] || stop "Usage: scripts/setup-machine <gist id or URL>"
+for tool in jq gh claude git; do
+  command -v "$tool" > /dev/null || stop "Expected $tool on PATH, and it is missing. Install it, then run this again."
+done
+
+CONFIG="$(stack_config_path)"
+SETTINGS="$HOME/.claude/settings.json"
+PLUGINS_DIR="$HOME/.claude/plugins"
+
+# Writes file $2 to path $1 unless it already holds exactly that. Writes through a temp file in
+# the same folder, then renames. Returns 0 if it wrote, 1 if unchanged, 2 if the write failed.
+write_if_changed() {
+  [ -f "$1" ] && cmp -s "$1" "$2" && return 1
+  local dir tmp
+  dir="$(dirname "$1")"
+  mkdir -p "$dir" 2> /dev/null || return 2
+  tmp="$(mktemp "$dir/.setup-machine.XXXXXX" 2> /dev/null)" || return 2
+  if cp "$2" "$tmp" 2> /dev/null && mv "$tmp" "$1" 2> /dev/null; then
+    return 0
+  fi
+  rm -f "$tmp"
+  return 2
+}
+
+# Applies a jq filter (the arguments, as for jq) to settings.json. Returns 0 if the file
+# changed, 1 if it was already right, 2 if the file isn't a JSON object, 3 if the write
+# failed, 4 if the filter couldn't be applied (a key holds a value of the wrong type).
+# A file that differs only in formatting counts as already right.
+merge_settings() {
+  local current="$TMP/settings.cur" next="$TMP/settings.next" status
+  if [ -f "$SETTINGS" ]; then
+    jq -e 'type == "object"' "$SETTINGS" > /dev/null 2>&1 || return 2
+    cp "$SETTINGS" "$current"
+  else
+    echo '{}' > "$current"
+  fi
+  jq "$@" "$current" > "$next" 2> /dev/null || return 4
+  if [ -f "$SETTINGS" ] && [ "$(jq -cS . "$SETTINGS")" = "$(jq -cS . "$next")" ]; then
+    return 1
+  fi
+  write_if_changed "$SETTINGS" "$next"
+  status=$?
+  [ "$status" = 2 ] && return 3
+  return "$status"
+}
+
+# Prints the ⚠️ line for a failed merge_settings status. $1 is the status, $2 what it was doing.
+warn_merge() {
+  case "$1" in
+    2) warn "Could not $2: $SETTINGS is not a JSON object. Fix it, then run this again." ;;
+    3) warn "Could not $2: writing $SETTINGS failed. Check that you can write to $(dirname "$SETTINGS")." ;;
+    *) warn "Could not $2: a key in $SETTINGS holds the wrong kind of value. Fix it, then run this again." ;;
+  esac
+}
+
+# --- 1. The config gist ---------------------------------------------------
+if ! gh gist view "$1" --raw > "$TMP/config" 2> "$TMP/err" || [ ! -s "$TMP/config" ]; then
+  stop "Could not read the config gist '$1' with gh ($(head -n 1 "$TMP/err")). Check the id and that gh is signed in."
+fi
+write_if_changed "$CONFIG" "$TMP/config"
+case $? in
+  0) say "Wrote the config to $CONFIG." ;;
+  1) say "Config already up to date at $CONFIG." ;;
+  *) stop "Could not write the config to $CONFIG. Check that you can write to $(dirname "$CONFIG")." ;;
+esac
+
+# --- 2. The bot's token ---------------------------------------------------
+BOT_LOGIN="$(stack_config BOT_LOGIN)"
+TOKEN_FILE="$(stack_config BOT_TOKEN_FILE)"
+[ -n "$BOT_LOGIN" ] || stop "The config has no BOT_LOGIN. Add it to the gist and run this again."
+[ -n "$TOKEN_FILE" ] || stop "The config has no BOT_TOKEN_FILE. Add it to the gist and run this again."
+if [ ! -s "$TOKEN_FILE" ]; then
+  stop "No token at $TOKEN_FILE. Sign in to GitHub as $BOT_LOGIN, create a personal access token with repo access, save it in that file (chmod 600), then run this again."
+fi
+actual="$(GH_TOKEN="$(cat "$TOKEN_FILE")" gh api user --jq .login 2> /dev/null)"
+if [ "$actual" != "$BOT_LOGIN" ]; then
+  stop "The token in $TOKEN_FILE reads as '${actual:-nobody}', not $BOT_LOGIN. Make a token while signed in as $BOT_LOGIN and replace the file."
+fi
+say "Token at $TOKEN_FILE is $BOT_LOGIN's."
+
+# --- 3. Git credentials for background updates ----------------------------
+if gh auth setup-git > /dev/null 2>&1; then
+  say "Ran gh auth setup-git."
+else
+  warn "gh auth setup-git failed. Run gh auth login, then run this again."
+fi
+
+# Installs plugin@marketplace at user scope unless it is already installed.
+install_plugin() {
+  if jq -e --arg k "$1" '.plugins | has($k)' "$PLUGINS_DIR/installed_plugins.json" > /dev/null 2>&1; then
+    say "Plugin $1 already installed."
+  elif claude plugin install "$1" --scope user > /dev/null 2> "$TMP/err"; then
+    say "Installed plugin $1."
+  else
+    warn "claude plugin install $1 failed: $(head -n 1 "$TMP/err")"
+  fi
+}
+
+# --- 4. The marketplace and the plugin, with updates on -------------------
+origin="$(git -C "$ROOT" remote get-url origin 2> /dev/null)"
+repo="$(github_slug "$origin")"
+MARKETPLACE="$(jq -r .name "$ROOT/.claude-plugin/marketplace.json" 2> /dev/null)"
+PLUGIN="$(jq -r .name "$ROOT/.claude-plugin/plugin.json" 2> /dev/null)"
+
+if [ -z "$repo" ] || [ -z "$MARKETPLACE" ] || [ -z "$PLUGIN" ]; then
+  warn "Could not work out the marketplace from this clone (origin '${origin:-none}'). Clone from GitHub and run it there."
+else
+  if jq -e --arg m "$MARKETPLACE" 'has($m)' "$PLUGINS_DIR/known_marketplaces.json" > /dev/null 2>&1; then
+    say "Marketplace $MARKETPLACE already added."
+    market_ok=1
+  elif claude plugin marketplace add "$repo" > /dev/null 2> "$TMP/err"; then
+    say "Added marketplace $MARKETPLACE from $repo."
+    market_ok=1
+  else
+    warn "claude plugin marketplace add $repo failed: $(head -n 1 "$TMP/err")"
+    market_ok=0
+  fi
+
+  [ "$market_ok" = 1 ] && install_plugin "$PLUGIN@$MARKETPLACE"
+
+  merge_settings --arg m "$MARKETPLACE" --arg r "$repo" \
+    '.extraKnownMarketplaces[$m] = ((.extraKnownMarketplaces[$m] // {}) | .source //= {source: "github", repo: $r} | .autoUpdate = true)'
+  case $? in
+    0) say "Turned on automatic updates for $MARKETPLACE." ;;
+    1) say "Automatic updates for $MARKETPLACE already on." ;;
+    *) warn_merge $? "turn on automatic updates" ;;
+  esac
+fi
+
+# --- 5. Extra plugins and tools -------------------------------------------
+for extra in $(stack_config EXTRA_PLUGINS); do
+  install_plugin "$extra"
+done
+
+rest="$(stack_config EXTRA_COMMANDS)"
+while [ -n "$rest" ]; do
+  part="${rest%%;;*}"
+  case "$rest" in
+    *";;"*) rest="${rest#*;;}" ;;
+    *) rest="" ;;
+  esac
+  part="${part#"${part%%[![:space:]]*}"}"
+  part="${part%"${part##*[![:space:]]}"}"
+  [ -n "$part" ] || continue
+  if bash -c "$part" > /dev/null 2> "$TMP/err"; then
+    say "Ran: $part"
+  else
+    warn "Command failed: $part ($(head -n 1 "$TMP/err"))"
+  fi
+done
+
+# --- 6. Permissions -------------------------------------------------------
+# File edits are allowed only under CODE_FOLDER, so settings and token files elsewhere still ask.
+# Claude Code reads a rule path starting with // as absolute and ~/ as under the home folder.
+folder="$(stack_config CODE_FOLDER)"
+folder="${folder%/}"
+case "$folder" in /*) folder="/$folder" ;; esac
+merge_settings --slurpfile kit "$ROOT/permissions.json" --arg folder "$folder" \
+  '(if $folder == "" then [] else ["Edit(\($folder)/**)", "Write(\($folder)/**)"] end) as $edits
+   | .permissions.allow = ((.permissions.allow // []) as $have | $have + (($kit[0] + $edits) - $have))'
+case $? in
+  0) say "Added the kit's permissions to $SETTINGS." ;;
+  1) say "Permissions already in $SETTINGS." ;;
+  *) warn_merge $? "merge permissions" ;;
+esac
+
+# --- 7. Summary -----------------------------------------------------------
+if [ "$FAILED" = 0 ]; then
+  say "Done. Start a new Claude Code session to pick up the plugin."
+else
+  say "Finished, but some steps did not complete. See the ⚠️ lines above."
+  exit 1
+fi

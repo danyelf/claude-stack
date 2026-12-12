@@ -149,8 +149,9 @@ The rest of the workflow is text in `rules.md`, not more skills: starting from a
 pictures on issues and pull requests, preview links, and asking the owner for review when handing
 back. (Builder's call.)
 
-Skills are named with the plugin's prefix (`claude-stack:landed`) and still trigger from their
-descriptions.
+Skills are named with the plugin's prefix (`stack:landed`) and still trigger from their
+descriptions. The plugin is called `stack`, not `claude-stack`, because Claude Code reserves plugin
+names starting with `claude-`; the repo and the marketplace keep the longer name.
 
 ### Hooks
 
@@ -211,7 +212,9 @@ acts, so a second run changes nothing:
    turn on automatic updates. They are off by default for marketplaces not run by Anthropic.
 5. Install the config's extra plugins and tools.
 6. Merge the permissions list into `~/.claude/settings.json`, adding missing entries and removing
-   none.
+   none. File edits are allowed only under the config's `CODE_FOLDER`, so settings and token files
+   elsewhere still ask. Git config may be read without asking but not changed, because one setting
+   (`claude.bot`) decides where the bot's token goes.
 7. Print what it did, and what it couldn't.
 
 Which allowed commands belong in the kit, and which belong to one machine, is sorted while
@@ -224,7 +227,8 @@ Run inside a repo, local and on GitHub, that the owner owns:
 - marks it for the bot (`git config claude.bot true`), and adds the bot as a collaborator;
 - creates the issue labels: type, priority and `in-progress`;
 - writes a `CODEOWNERS` file naming the owner, and requires a code owner's approval to merge, so the
-  bot's approval never counts; turns on auto-merge. Where the repo's plan doesn't allow branch
+  bot's approval never counts. Repo admins may merge past the rule, because GitHub never lets the
+  owner approve their own pull request; the bot isn't an admin. Turns on auto-merge. Where the repo's plan doesn't allow branch
   rules (private repos on a free plan), it says so;
 - adds the "Review freshness" check, which counts commits after the last ``Reviewed up to `sha` ``
   comment. The owner's main project already has one; it comes over as it is, made general;
@@ -267,11 +271,26 @@ The status board becomes its own plugin in its own repo, as separate work.
 - How the hooks find their own files and the config.
 - Which permissions go in the kit.
 
-## To confirm before building on it
+## What Claude Code does, as tested
 
-- A plugin's `SessionStart` hook can write `$CLAUDE_ENV_FILE`, and the variables reach Bash
-  commands.
-- A command hook's `SessionStart` runs again after compaction and `/clear`.- One `.claude-plugin/` folder can hold both `plugin.json` and `marketplace.json`, with the plugin
-  at `./`.
-- `claude plugin` commands can turn on automatic updates for a marketplace, without the interactive
-  menu.
+Checked on Claude Code 2.1.341 with a throwaway plugin loaded through `--plugin-dir`, before
+building on it.
+
+- **A start hook can set the session's environment.** Lines like `export X=yes` appended to
+  `$CLAUDE_ENV_FILE` reach every later Bash command, and the hook's `additionalContext` reaches
+  Claude. So one hook loads the rules and sets the commit author and token.
+- **The start hook runs again** after `/compact` (`source: "compact"`), `/clear` (`"clear"`, with a
+  new session id) and on resume (`"resume"`), and the variables and rules survive. This was tested
+  in non-interactive runs only.
+- **One `.claude-plugin/` folder holds both** `plugin.json` and `marketplace.json`, with the plugin
+  at `"source": "./"`. `claude plugin validate` passes. Hook commands should quote
+  `"${CLAUDE_PLUGIN_ROOT}"`.
+- **Plugin names starting with `claude-` are reserved,** so the plugin is `stack` and the
+  marketplace keeps `claude-stack`.
+- **Automatic updates are a setting, not a command.** They come from `"autoUpdate": true` on the
+  marketplace's `extraKnownMarketplaces` entry in `~/.claude/settings.json`, and are off by default
+  for marketplaces Anthropic doesn't run. `DISABLE_AUTOUPDATER=1`, `DISABLE_UPDATES=1` or
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turn them off unless `FORCE_AUTOUPDATE_PLUGINS=1` is
+  set.
+- **`${CLAUDE_PLUGIN_ROOT}` is filled in inside skill text,** so a skill can name a plugin file by
+  path. It is not set in the shell that Bash commands run in.

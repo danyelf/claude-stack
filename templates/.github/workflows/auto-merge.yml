@@ -1,0 +1,24 @@
+# Arms every pull request to merge once the default branch's ruleset is satisfied: the owner's approval and the
+# required checks green. GitHub has no repo-wide switch for this; auto-merge is set per PR.
+# pull_request_target gives the token write access; nothing here checks out the PR's code.
+name: Auto-merge
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  arm:
+    name: Arm auto-merge
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh pr merge "$PR" --auto --merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}

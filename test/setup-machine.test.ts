@@ -1,0 +1,286 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fakeBin, run, tempDir } from "./helpers.ts";
+
+const root = join(import.meta.dirname, "..");
+
+const baseConfig = (extra = "") =>
+  [
+    "OWNER_NAME=Ada",
+    "OWNER_LOGIN=ada",
+    "BOT_LOGIN=ada-bot",
+    "AUTHOR_NAME=Claude (for Ada)",
+    "AUTHOR_EMAIL=ada+claude@example.com",
+    "BOT_TOKEN_FILE=~/.config/claude-github/token",
+    extra,
+  ]
+    .filter((line) => line !== "")
+    .join("\n") + "\n";
+
+type Setup = {
+  gist?: string;
+  token?: boolean;
+  login?: string;
+  claudeFails?: boolean;
+  origin?: string;
+  settings?: string;
+  configEnv?: string;
+};
+
+function setup(opts: Setup = {}) {
+  const dir = tempDir();
+  const home = join(dir, "home");
+  const bin = join(dir, "bin");
+  const clone = join(dir, "clone");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(bin);
+  mkdirSync(join(clone, "scripts"), { recursive: true });
+  cpSync(join(root, "scripts", "setup-machine"), join(clone, "scripts", "setup-machine"));
+  cpSync(join(root, "lib"), join(clone, "lib"), { recursive: true });
+  cpSync(join(root, "permissions.json"), join(clone, "permissions.json"));
+  cpSync(join(root, ".claude-plugin"), join(clone, ".claude-plugin"), { recursive: true });
+  run("git", ["init", "-q"], { cwd: clone });
+  run("git", ["remote", "add", "origin", opts.origin ?? "https://github.com/ada/claude-stack.git"], { cwd: clone });
+
+  const gist = opts.gist ?? baseConfig();
+  writeFileSync(join(dir, "gist.txt"), gist);
+  if (opts.token !== false) {
+    mkdirSync(join(home, ".config", "claude-github"), { recursive: true });
+    writeFileSync(join(home, ".config", "claude-github", "token"), "t0k\n");
+  }
+  if (opts.settings !== undefined) {
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    writeFileSync(join(home, ".claude", "settings.json"), opts.settings);
+  }
+
+  fakeBin(
+    bin,
+    "gh",
+    `case "$1 $2" in
+  "gist view") cat "${join(dir, "gist.txt")}" ;;
+  "api user") echo "${opts.login ?? "ada-bot"}" ;;
+  "auth setup-git") ;;
+esac`,
+  );
+  const plugins = join(home, ".claude", "plugins");
+  fakeBin(
+    bin,
+    "claude",
+    `${opts.claudeFails ? 'echo "boom" >&2; exit 1' : ""}
+mkdir -p "${plugins}"
+case "$1 $2 $3" in
+  "plugin marketplace add")
+    echo '{"claude-stack":{}}' > "${plugins}/known_marketplaces.json" ;;
+  "plugin install "*)
+    f="${plugins}/installed_plugins.json"
+    [ -f "$f" ] || echo '{"version":2,"plugins":{}}' > "$f"
+    jq --arg k "$3" '.plugins[$k]=[{}]' "$f" > "$f.tmp" && mv "$f.tmp" "$f" ;;
+esac`,
+  );
+
+  const exec = () =>
+    run(join(clone, "scripts", "setup-machine"), ["ada-gist-id"], {
+      env: { HOME: home, PATH: `${bin}:${process.env.PATH}`, CLAUDE_STACK_CONFIG: opts.configEnv ?? "" },
+    });
+  const read = (path: string) => readFileSync(path, "utf8");
+  const log = (name: string) => {
+    const path = join(bin, `${name}.log`);
+    return existsSync(path) ? read(path) : "";
+  };
+  return {
+    dir, home, clone, exec, read, log,
+    configPath: join(home, ".config", "claude-stack", "config"),
+    settingsPath: join(home, ".claude", "settings.json"),
+    gist,
+  };
+}
+
+test("writes the config", () => {
+  const s = setup();
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(s.configPath), s.gist);
+  assert.match(s.log("gh"), /gist view ada-gist-id --raw/);
+});
+
+test("writes the config where CLAUDE_STACK_CONFIG says", () => {
+  const where = join(tempDir(), "elsewhere", "config");
+  const s = setup({ configEnv: where });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(where), s.gist);
+  assert.ok(!existsSync(s.configPath));
+});
+
+test("stops without the bot token", () => {
+  const s = setup({ token: false });
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout + r.stderr, /⚠️.*token/);
+  assert.equal(s.log("claude"), "");
+});
+
+test("stops when the token isn't the bot", () => {
+  const s = setup({ login: "someone-else" });
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout + r.stderr, /⚠️.*someone-else/);
+  assert.equal(s.log("claude"), "");
+});
+
+test("installs the plugin from the clone's origin", () => {
+  const s = setup({ origin: "git@github.com:ada/claude-stack.git" });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const log = s.log("claude");
+  assert.match(log, /^plugin marketplace add ada\/claude-stack$/m);
+  assert.match(log, /^plugin install stack@claude-stack --scope user$/m);
+});
+
+test("turns on updates", () => {
+  const s = setup();
+  s.exec();
+  const settings = JSON.parse(s.read(s.settingsPath));
+  assert.deepEqual(settings.extraKnownMarketplaces["claude-stack"], {
+    source: { source: "github", repo: "ada/claude-stack" },
+    autoUpdate: true,
+  });
+});
+
+test("installs extras", () => {
+  const marker = join(tempDir(), "ran");
+  const s = setup({
+    gist: baseConfig(`EXTRA_PLUGINS=board@ada-tools notes@ada-tools\nEXTRA_COMMANDS=echo one >> ${marker};;echo two >> ${marker}`),
+  });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const log = s.log("claude");
+  assert.match(log, /^plugin install board@ada-tools --scope user$/m);
+  assert.match(log, /^plugin install notes@ada-tools --scope user$/m);
+  assert.equal(readFileSync(marker, "utf8"), "one\ntwo\n");
+});
+
+const kit: string[] = JSON.parse(readFileSync(join(root, "permissions.json"), "utf8"));
+
+test("merges permissions and keeps other keys", () => {
+  const s = setup({
+    settings: JSON.stringify({ model: "x", permissions: { allow: ["Mine", kit[0]], deny: ["Nope"] } }, null, 2),
+  });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const settings = JSON.parse(s.read(s.settingsPath));
+  assert.equal(settings.model, "x");
+  assert.deepEqual(settings.permissions.deny, ["Nope"]);
+  assert.equal(settings.permissions.allow[0], "Mine");
+  for (const entry of kit) {
+    assert.equal(settings.permissions.allow.filter((e: string) => e === entry).length, 1, entry);
+  }
+});
+
+test("allows file edits only under CODE_FOLDER", () => {
+  const s = setup({ gist: baseConfig("CODE_FOLDER=~/code/") });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const allow: string[] = JSON.parse(s.read(s.settingsPath)).permissions.allow;
+  // The config reader expands ~, so the rule holds the absolute home path.
+  assert.ok(allow.some((e) => /^Edit\(\/\/.+\/home\/code\/\*\*\)$/.test(e)), allow.join(" "));
+  assert.ok(allow.some((e) => /^Write\(\/\/.+\/home\/code\/\*\*\)$/.test(e)), allow.join(" "));
+  assert.ok(!allow.includes("Edit") && !allow.includes("Write"));
+});
+
+test("writes an absolute CODE_FOLDER with the double slash Claude Code expects", () => {
+  const s = setup({ gist: baseConfig("CODE_FOLDER=/work/src") });
+  s.exec();
+  const allow: string[] = JSON.parse(s.read(s.settingsPath)).permissions.allow;
+  assert.ok(allow.includes("Edit(//work/src/**)"), allow.join(" "));
+});
+
+test("allows no file edits without CODE_FOLDER", () => {
+  const s = setup();
+  s.exec();
+  const allow: string[] = JSON.parse(s.read(s.settingsPath)).permissions.allow;
+  assert.ok(!allow.some((e) => e.startsWith("Edit") || e.startsWith("Write")), allow.join(" "));
+  assert.ok(!allow.includes("Bash(git config:*)"));
+});
+
+test("creates settings.json when absent", () => {
+  const s = setup();
+  s.exec();
+  const settings = JSON.parse(s.read(s.settingsPath));
+  assert.deepEqual(settings.permissions.allow, kit);
+});
+
+test("leaves a settings.json that isn't valid JSON alone", () => {
+  const s = setup({ settings: "{ not json" });
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout + r.stderr, /⚠️.*settings\.json/);
+  assert.equal(s.read(s.settingsPath), "{ not json");
+});
+
+test("second run changes nothing", () => {
+  const s = setup({ gist: baseConfig("EXTRA_PLUGINS=board@ada-tools") });
+  s.exec();
+  const before = {
+    config: s.read(s.configPath),
+    settings: s.read(s.settingsPath),
+    claude: s.log("claude"),
+  };
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(s.configPath), before.config);
+  assert.equal(s.read(s.settingsPath), before.settings);
+  assert.equal(s.log("claude"), before.claude);
+  assert.match(r.stdout, /already/);
+});
+
+test("runs gh auth setup-git", () => {
+  const s = setup();
+  s.exec();
+  assert.match(s.log("gh"), /^auth setup-git$/m);
+});
+
+test("reports what it couldn't do", () => {
+  const s = setup({ claudeFails: true });
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout + r.stderr, /⚠️.*marketplace add/);
+});
+
+test("a failed write gives a warning and exit 1", () => {
+  const s = setup();
+  const claudeDir = join(s.home, ".claude");
+  mkdirSync(join(claudeDir, "plugins"), { recursive: true });
+  chmodSync(claudeDir, 0o555);
+  try {
+    const r = s.exec();
+    assert.equal(r.code, 1);
+    assert.match(r.stdout + r.stderr, /⚠️.*writing .*settings\.json failed/);
+    assert.doesNotMatch(r.stdout, /already (on|in)/);
+    assert.equal(existsSync(s.settingsPath), false);
+  } finally {
+    chmodSync(claudeDir, 0o755);
+  }
+});
+
+test("settings that hold everything but are formatted differently stay byte-identical", () => {
+  const original = JSON.stringify({
+    permissions: { allow: [...kit].reverse() },
+    extraKnownMarketplaces: { "claude-stack": { autoUpdate: true, source: { repo: "ada/claude-stack", source: "github" } } },
+  });
+  const s = setup({ settings: original });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(s.settingsPath), original);
+});
+
+test("permissions.allow of the wrong type gets an accurate warning and is left alone", () => {
+  const original = JSON.stringify({ permissions: { allow: "oops" } });
+  const s = setup({ settings: original });
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout + r.stderr, /⚠️.*wrong kind of value/);
+  assert.equal(JSON.parse(s.read(s.settingsPath)).permissions.allow, "oops");
+});

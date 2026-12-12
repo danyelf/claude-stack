@@ -1,0 +1,206 @@
+#!/bin/bash
+# Sets up the current repo for work with Claude. Run it inside a repo whose origin is on GitHub:
+#   scripts/new-project
+# Safe to run again: it adds what is missing, leaves what is there alone, and says which is which.
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$ROOT/lib/common.sh"
+
+FAILED=0
+
+[ $# -eq 0 ] || stop "Usage: scripts/new-project (no arguments; run it inside the repo)"
+for tool in git gh jq; do
+  command -v "$tool" > /dev/null || stop "Expected $tool on PATH, and it is missing. Install it, then run this again."
+done
+
+OWNER="$(stack_config OWNER_LOGIN)"
+BOT="$(stack_config BOT_LOGIN)"
+[ -n "$OWNER" ] || stop "Expected OWNER_LOGIN in $(stack_config_path), and it is missing. Run scripts/setup-machine first."
+[ -n "$BOT" ] || stop "Expected BOT_LOGIN in $(stack_config_path), and it is missing. Run scripts/setup-machine first."
+
+TOP="$(git rev-parse --show-toplevel 2> /dev/null)" || stop "Expected to be inside a git repo, and this folder is not in one."
+cd "$TOP" || stop "Could not enter $TOP."
+
+ORIGIN="$(git remote get-url origin 2> /dev/null)" || stop "Expected a remote called origin, and there is none."
+SLUG="$(github_slug "$ORIGIN")"
+[ -n "$SLUG" ] || stop "Expected origin to be a GitHub address, got $ORIGIN."
+
+say "Setting up $SLUG (owner $OWNER, bot $BOT)"
+
+# The bot's mark
+if [ "$(git config --get claude.bot)" = "true" ]; then
+  say "Repo mark: already set (claude.bot)"
+else
+  git config claude.bot true && say "Repo mark: set claude.bot to true" || warn "Could not set claude.bot in this repo's git config."
+fi
+
+# The bot as a collaborator
+if gh api "repos/$SLUG/collaborators/$BOT" > /dev/null 2>&1; then
+  say "Collaborator: $BOT already has access"
+elif gh api "repos/$SLUG/invitations" --jq '.[].invitee.login' 2> /dev/null | grep -qx "$BOT"; then
+  say "Collaborator: invitation for $BOT is already sent (it needs accepting)"
+elif gh api -X PUT "repos/$SLUG/collaborators/$BOT" -f permission=push > /dev/null 2>&1; then
+  say "Collaborator: invited $BOT with push access (it needs accepting)"
+else
+  warn "Could not add $BOT as a collaborator. Add it in the repo's settings."
+fi
+
+# Labels
+if ! existing_labels="$(gh label list --limit 500 --json name --jq '.[].name' 2> /dev/null)"; then
+  warn "Could not read the repo's labels, so none were created."
+else
+  made="" kept=""
+  while IFS='|' read -r name color description; do
+    if printf '%s\n' "$existing_labels" | grep -qixF "$name"; then
+      kept="$kept $name"
+    elif gh label create "$name" --color "$color" --description "$description" > /dev/null 2>&1; then
+      made="$made $name"
+    else
+      warn "Could not create the label $name."
+    fi
+  done << 'LABELS'
+bug|d73a4a|Something is broken
+enhancement|a2eeef|New feature or request
+task|0075ca|A piece of planned work
+chore|cfd3d7|Upkeep with no change in behavior
+documentation|0075ca|Improvements to docs
+P0|b60205|Drop everything
+P1|d93f0b|Next up
+P2|fbca04|Soon
+P3|c2e0c6|Later
+P4|e4e669|Whenever
+in-progress|5319e7|Someone is working on it
+LABELS
+  [ -n "$made" ] && say "Labels: created$made"
+  [ -n "$kept" ] && say "Labels: already present:$kept"
+fi
+
+# Owner approval on the default branch. Anything already requiring a pull request there counts.
+RULESET_NAME="Owner approval"
+PLAN_WARNING="⚠️ Branch rules need a paid plan for private repos, so $SLUG has no required approval. Make it public or upgrade, then run this again."
+# True only for a 403 that tells the owner to upgrade.
+plan_note() {
+  printf '%s' "$1" | grep -q '403' && printf '%s' "$1" | grep -qi 'upgrade'
+}
+already_have() {
+  say "Branch rules already present ($1), left alone"
+  [ "$2" = "true" ] || say "⚠️ The existing branch rule ($1) does not require a code owner's review, so the bot's approval could count. Change that in the repo's settings."
+}
+
+DEFAULT_BRANCH="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2> /dev/null)"
+if ! rulesets="$(gh api "repos/$SLUG/rulesets" --jq '.[] | "\(.id)\t\(.name)"' 2>&1)"; then
+  if plan_note "$rulesets"; then
+    say "$PLAN_WARNING"
+  else
+    warn "Could not read the repo's branch rules: $rulesets"
+  fi
+else
+  found="" found_review=""
+  if printf '%s\n' "$rulesets" | cut -f2- | grep -qxF "$RULESET_NAME"; then
+    found="$RULESET_NAME" found_review=true
+  else
+    while IFS="$(printf '\t')" read -r id name; do
+      [ -n "$id" ] || continue
+      detail="$(gh api "repos/$SLUG/rulesets/$id" 2> /dev/null)" || continue
+      review="$(printf '%s' "$detail" | jq -r --arg b "refs/heads/$DEFAULT_BRANCH" '
+        select(any(.conditions.ref_name.include[]?; . == "~DEFAULT_BRANCH" or . == $b))
+        | [.rules[]? | select(.type == "pull_request")] | if length == 0 then empty
+          else (any(.[]; .parameters.require_code_owner_review == true)) end' 2> /dev/null)"
+      if [ -n "$review" ]; then
+        found="$name" found_review="$review"
+        break
+      fi
+    done << EOT
+$rulesets
+EOT
+  fi
+  if [ -z "$found" ] && [ -n "$DEFAULT_BRANCH" ] && protection="$(gh api "repos/$SLUG/branches/$DEFAULT_BRANCH/protection" 2> /dev/null)"; then
+    found="branch protection"
+    found_review="$(printf '%s' "$protection" | jq -r '.required_pull_request_reviews.require_code_owner_reviews == true' 2> /dev/null)"
+  fi
+
+  if [ -n "$found" ]; then
+    already_have "$found" "$found_review"
+  else
+    body="$(jq -n --arg name "$RULESET_NAME" '{
+      name: $name,
+      target: "branch",
+      enforcement: "active",
+      conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+      # GitHub never lets the author approve their own pull request, so repo admins (role 5) may
+      # merge past the rule. The bot has write access, not admin, so it still needs the approval.
+      bypass_actors: [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "pull_request"}],
+      rules: [{type: "pull_request", parameters: {
+        required_approving_review_count: 1,
+        require_code_owner_review: true,
+        dismiss_stale_reviews_on_push: false,
+        require_last_push_approval: false,
+        required_review_thread_resolution: false
+      }}]
+    }')"
+    if out="$(printf '%s' "$body" | gh api -X POST "repos/$SLUG/rulesets" --input - 2>&1)"; then
+      say "Branch rules: created \"$RULESET_NAME\" (one approval, from a code owner, to merge; admins may merge their own pull requests)"
+    elif plan_note "$out"; then
+      say "$PLAN_WARNING"
+    else
+      warn "Could not create the branch rule: $out"
+    fi
+  fi
+fi
+
+# Auto-merge
+if [ "$(gh repo view --json autoMergeAllowed --jq .autoMergeAllowed 2> /dev/null)" = "true" ]; then
+  say "Auto-merge: already on"
+elif gh repo edit --enable-auto-merge > /dev/null 2>&1; then
+  say "Auto-merge: turned on"
+else
+  warn "Could not turn on auto-merge. Turn it on in the repo's settings."
+fi
+
+# Hooks path
+HOOKS_PATH="$(git config --get core.hooksPath)"
+own_hooks=""
+if [ -d "$(git rev-parse --git-path hooks)" ]; then
+  own_hooks="$(find "$(git rev-parse --git-path hooks)" -maxdepth 1 -type f ! -name '*.sample' 2> /dev/null | head -n 1)"
+fi
+if [ "$HOOKS_PATH" = ".githooks" ]; then
+  say "Git hooks: already pointing at .githooks"
+elif [ -n "$HOOKS_PATH" ] || [ -n "$own_hooks" ]; then
+  say "⚠️ This repo already has its own git hooks, so the starter pre-commit in .githooks was not connected. Call it from your hooks, or point core.hooksPath at .githooks yourself."
+else
+  git config core.hooksPath .githooks && say "Git hooks: pointed git at .githooks" || warn "Could not set core.hooksPath."
+fi
+
+# Files: write the ones that are missing, never overwrite
+TEMPLATES="$ROOT/templates"
+while IFS= read -r src; do
+  rel="${src#"$TEMPLATES"/}"
+  dest="$TOP/$rel"
+  if [ "$rel" = "CODEOWNERS" ]; then
+    if [ -e "$TOP/CODEOWNERS" ] || [ -e "$TOP/.github/CODEOWNERS" ] || [ -e "$TOP/docs/CODEOWNERS" ]; then
+      say "File: CODEOWNERS already present"
+    elif sed "s/{{OWNER_LOGIN}}/$OWNER/g" "$src" > "$dest"; then
+      say "File: wrote CODEOWNERS"
+    else
+      warn "Could not write CODEOWNERS."
+    fi
+    continue
+  fi
+  if [ -e "$dest" ]; then
+    say "File: $rel already present"
+  elif mkdir -p "$(dirname "$dest")" && cp -p "$src" "$dest"; then
+    say "File: wrote $rel"
+  else
+    warn "Could not write $rel."
+  fi
+done < <(find "$TEMPLATES" -type f | sort)
+
+cat << 'STEPS'
+
+Steps this script can't do:
+  - Connect the repo in the Cloudflare dashboard, so each pull request gets a preview build.
+STEPS
+
+[ "$FAILED" = 0 ] || exit 1
+exit 0

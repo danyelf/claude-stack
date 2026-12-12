@@ -1,0 +1,12 @@
+{
+  "name": "claude-stack",
+  "description": "The claude-stack plugin: working rules, skills and hooks for every machine and project.",
+  "owner": {"name": "Danyel Fisher", "url": "https://github.com/danyelf"},
+  "plugins": [
+    {
+      "name": "stack",
+      "source": "./",
+      "description": "One person's working rules, skills and hooks, carried to every machine and project."
+    }
+  ]
+}
