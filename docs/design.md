@@ -271,11 +271,26 @@ The status board becomes its own plugin in its own repo, as separate work.
 - How the hooks find their own files and the config.
 - Which permissions go in the kit.
 
-## To confirm before building on it
+## What Claude Code does, as tested
 
-- A plugin's `SessionStart` hook can write `$CLAUDE_ENV_FILE`, and the variables reach Bash
-  commands.
-- A command hook's `SessionStart` runs again after compaction and `/clear`.- One `.claude-plugin/` folder can hold both `plugin.json` and `marketplace.json`, with the plugin
-  at `./`.
-- `claude plugin` commands can turn on automatic updates for a marketplace, without the interactive
-  menu.
+Checked on Claude Code 2.1.341 with a throwaway plugin loaded through `--plugin-dir`, before
+building on it.
+
+- **A start hook can set the session's environment.** Lines like `export X=yes` appended to
+  `$CLAUDE_ENV_FILE` reach every later Bash command, and the hook's `additionalContext` reaches
+  Claude. So one hook loads the rules and sets the commit author and token.
+- **The start hook runs again** after `/compact` (`source: "compact"`), `/clear` (`"clear"`, with a
+  new session id) and on resume (`"resume"`), and the variables and rules survive. This was tested
+  in non-interactive runs only.
+- **One `.claude-plugin/` folder holds both** `plugin.json` and `marketplace.json`, with the plugin
+  at `"source": "./"`. `claude plugin validate` passes. Hook commands should quote
+  `"${CLAUDE_PLUGIN_ROOT}"`.
+- **Plugin names starting with `claude-` are reserved,** so the plugin is `stack` and the
+  marketplace keeps `claude-stack`.
+- **Automatic updates are a setting, not a command.** They come from `"autoUpdate": true` on the
+  marketplace's `extraKnownMarketplaces` entry in `~/.claude/settings.json`, and are off by default
+  for marketplaces Anthropic doesn't run. `DISABLE_AUTOUPDATER=1`, `DISABLE_UPDATES=1` or
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turn them off unless `FORCE_AUTOUPDATE_PLUGINS=1` is
+  set.
+- **`${CLAUDE_PLUGIN_ROOT}` is filled in inside skill text,** so a skill can name a plugin file by
+  path. It is not set in the shell that Bash commands run in.

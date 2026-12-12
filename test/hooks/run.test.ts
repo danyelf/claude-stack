@@ -11,7 +11,7 @@ function plugin(hooks: Record<string, string>) {
   mkdirSync(join(dir, "hooks"));
   mkdirSync(join(dir, "lib"));
   copyFileSync(join(root, "hooks", "run.sh"), join(dir, "hooks", "run.sh"));
-  copyFileSync(join(root, "lib", "config.sh"), join(dir, "lib", "config.sh"));
+  copyFileSync(join(root, "lib", "common.sh"), join(dir, "lib", "common.sh"));
   for (const [name, body] of Object.entries(hooks)) {
     const path = join(dir, "hooks", `${name}.sh`);
     writeFileSync(path, `#!/bin/bash\n${body}\n`);

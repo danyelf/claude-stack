@@ -4,12 +4,8 @@
 # Safe to run again: it adds what is missing, leaves what is there alone, and says which is which.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../lib/config.sh
-. "$ROOT/lib/config.sh"
-# shellcheck source=../lib/output.sh
-. "$ROOT/lib/output.sh"
-# shellcheck source=../lib/github.sh
-. "$ROOT/lib/github.sh"
+# shellcheck source=../lib/common.sh
+. "$ROOT/lib/common.sh"
 
 FAILED=0
 

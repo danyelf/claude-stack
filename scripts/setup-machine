@@ -4,12 +4,8 @@
 # Safe to run again: each step checks first and says when it was already done.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../lib/config.sh
-. "$ROOT/lib/config.sh"
-# shellcheck source=../lib/output.sh
-. "$ROOT/lib/output.sh"
-# shellcheck source=../lib/github.sh
-. "$ROOT/lib/github.sh"
+# shellcheck source=../lib/common.sh
+. "$ROOT/lib/common.sh"
 FAILED=0
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

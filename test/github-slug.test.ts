@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { run } from "./helpers.ts";
 
-const lib = join(import.meta.dirname, "..", "lib", "github.sh");
+const lib = join(import.meta.dirname, "..", "lib", "common.sh");
 
 function slug(url: string): string {
   return run("bash", ["-c", `. "${lib}"; github_slug "$1"`, "x", url]).stdout.trim();

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { run } from "./helpers.ts";
 
 const root = join(import.meta.dirname, "..");
-const lib = join(root, "lib", "config.sh");
+const lib = join(root, "lib", "common.sh");
 
 // The environment variable wins over the config file, so CI can set it from a secret.
 function forbiddenNames(): string[] {

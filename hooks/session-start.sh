@@ -4,8 +4,8 @@
 # It always exits 0: a failure here must never block the session.
 
 here="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=../lib/config.sh
-. "$here/../lib/config.sh"
+# shellcheck source=../lib/common.sh
+. "$here/../lib/common.sh"
 
 warnings=""
 warn() { warnings="${warnings}⚠️ $1"$'\n'; }

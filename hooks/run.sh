@@ -24,9 +24,9 @@ warn_and_exit() {
   exit 0
 }
 
-# shellcheck source=../lib/config.sh
-. "$here/../lib/config.sh" 2>/dev/null ||
-  warn_and_exit "⚠️ claude-stack: can't read lib/config.sh, so hook '$name' was skipped."
+# shellcheck source=../lib/common.sh
+. "$here/../lib/common.sh" 2>/dev/null ||
+  warn_and_exit "⚠️ claude-stack: can't read lib/common.sh, so hook '$name' was skipped."
 
 if [ -z "$name" ]; then
   warn_and_exit "⚠️ claude-stack: run.sh was called without a hook name."

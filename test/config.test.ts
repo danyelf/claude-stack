@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { run, tempDir, writeConfig } from "./helpers.ts";
 
-const lib = join(import.meta.dirname, "..", "lib", "config.sh");
+const lib = join(import.meta.dirname, "..", "lib", "common.sh");
 
 function stackConfig(key: string, configPath: string) {
   return run("bash", ["-c", `source "${lib}"; stack_config "$1"`, "bash", key], {
