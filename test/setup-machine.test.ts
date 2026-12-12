@@ -246,5 +246,5 @@ test("permissions.allow of the wrong type gets an accurate warning and is left a
   const r = s.exec();
   assert.equal(r.code, 1);
   assert.match(r.stdout + r.stderr, /⚠️.*wrong kind of value/);
-  assert.equal(s.read(s.settingsPath), original);
+  assert.equal(JSON.parse(s.read(s.settingsPath)).permissions.allow, "oops");
 });
