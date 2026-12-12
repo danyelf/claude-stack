@@ -1,5 +1,5 @@
 # Copy to ~/.config/claude-stack/config (or point CLAUDE_STACK_CONFIG at another path).
-# One KEY=value per line; # starts a comment.
+# One KEY=value per line. A line starting with # is a comment.
 OWNER_NAME=Ada
 OWNER_LOGIN=ada
 BOT_LOGIN=ada-bot

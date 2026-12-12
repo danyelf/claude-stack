@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./helpers.ts";
 
@@ -39,6 +39,7 @@ test("no forbidden name in the repo", { skip: names.length === 0 && "FORBIDDEN_N
   const files = run("git", ["ls-files"], { cwd: root }).stdout.split("\n").filter(Boolean);
   const hits: string[] = [];
   for (const file of files) {
+    if (!existsSync(join(root, file))) continue;
     const lines = readFileSync(join(root, file), "utf8").split("\n");
     lines.forEach((line, index) => {
       if (isExempt(file, line)) return;
