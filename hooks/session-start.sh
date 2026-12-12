@@ -75,13 +75,13 @@ else
       fi
       # The bot is signed in to a gh settings folder of its own. A token in GH_TOKEN could be unset,
       # and gh would fall back to the owner's login. With no token it gets one that fails, because
-      # with none at all git would use the owner's.
+      # with none at all git would use the owner's; with no user, gh would.
       gh_dir="$(dirname "$config_file")/gh"
       mkdir -p "$gh_dir" && new="$(mktemp "$gh_dir/new.XXXXXX")" &&
         printf 'github.com:\n    user: %s\n    oauth_token: %s\n    git_protocol: https\n' \
-          "$bot_login" "${token:-missing}" > "$new" && mv "$new" "$gh_dir/hosts.yml" ||
+          "${bot_login:-missing}" "${token:-missing}" > "$new" && mv "$new" "$gh_dir/hosts.yml" ||
         warn "claude-stack: could not write $gh_dir/hosts.yml, so gh may run as you."
-      printf 'export GH_CONFIG_DIR=%q\n' "$gh_dir"
+      printf 'unset GH_TOKEN GITHUB_TOKEN\nexport GH_CONFIG_DIR=%q\n' "$gh_dir"
     fi
   } >> "$env_file" 2>/dev/null || warn "claude-stack: could not write to $env_file, so no author or token is set."
 fi
