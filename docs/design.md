@@ -183,6 +183,8 @@ For Claude to act as the bot in a repo, two things have to be true in that repo:
 - **Commits** carry the bot's author name and email.
 - **GitHub** calls (`gh`) use the bot's token. They do so only in repos marked
   `git config claude.bot true`, so a repo that isn't the owner's never gets posts from the bot.
+  There `gh` gets a settings folder with only the bot signed in, not a token in a variable: a
+  session that unset the variable would act as the owner. Git over SSH still uses the owner's key.
 
 Today a shell wrapper around `claude` sets the token, and `env` in `settings.json` sets the author
 plus the git settings beside it (`commit.gpgsign=false`, through `GIT_CONFIG_*`). The plan is for

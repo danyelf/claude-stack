@@ -24,8 +24,8 @@ fill in your own values, and save it as a **secret** GitHub gist with a single f
 copies it to `~/.config/claude-stack/config`.
 
 The bot account needs a GitHub token, saved in a file on each machine (`BOT_TOKEN_FILE`). The token
-itself never goes in the config. In repos marked for the bot, the session start hook copies it into
-the session's environment file under `~/.claude`, so treat that folder as holding the token too.
+itself never goes in the config. In repos marked for the bot, the session start hook signs the bot in
+to a `gh` settings folder of its own, `~/.config/claude-stack/gh`, which then holds the token too.
 
 ## A new machine
 

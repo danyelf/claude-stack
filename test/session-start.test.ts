@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { run, tempDir, writeConfig } from "./helpers.ts";
 
@@ -18,6 +18,12 @@ function gitRepo(dir: string, marked: boolean): string {
   run("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"], { cwd: dir });
   if (marked) run("git", ["config", "claude.bot", "true"], { cwd: dir });
   return dir;
+}
+
+// The token gh reads in a session that loaded envText; "" when gh is left as the owner has it.
+function ghToken(envText: string): string {
+  const folder = envText.match(/^export GH_CONFIG_DIR=(.*)$/m)?.[1];
+  return folder ? readFileSync(join(folder, "hosts.yml"), "utf8").match(/oauth_token: (.*)/)![1] : "";
 }
 
 type Setup = {
@@ -127,7 +133,7 @@ test("token file with only whitespace", () => {
   const repo = gitRepo(join(tempDir(), "repo"), true);
   const { context, envText } = runHook({ cwd: repo, tokenFile: " \n\n" });
   assert.ok(context.split("\n").some((line) => line.startsWith("⚠️")));
-  assert.doesNotMatch(envText, /GH_TOKEN/);
+  assert.equal(ghToken(envText), "missing");
 });
 
 test("marked repo, no CLAUDE_ENV_FILE", () => {
@@ -144,7 +150,20 @@ test("token in a marked repo", () => {
   const sub = join(repo, "a", "b");
   mkdirSync(sub, { recursive: true });
   const { envText } = runHook({ cwd: sub });
-  assert.match(envText, /^export GH_TOKEN=t0k$/m);
+  assert.equal(ghToken(envText), "t0k");
+});
+
+test("the token is not in the session's variables, and only the owner can read its file", () => {
+  const { envText, dir } = runHook({ cwd: gitRepo(join(tempDir(), "repo"), true) });
+  assert.doesNotMatch(envText, /t0k/);
+  assert.equal(statSync(join(dir, "gh", "hosts.yml")).mode & 0o077, 0);
+  assert.deepEqual(readdirSync(join(dir, "gh")), ["hosts.yml"]);
+});
+
+test("a GitHub token already in the environment is dropped in a marked repo", () => {
+  const { envText } = runHook({ cwd: gitRepo(join(tempDir(), "repo"), true) });
+  const r = run("bash", ["-c", `${envText}\necho "[$GH_TOKEN$GITHUB_TOKEN]"`], { env: { GH_TOKEN: "owner", GITHUB_TOKEN: "owner" } });
+  assert.equal(r.stdout.trim(), "[]");
 });
 
 test("token in a worktree of a marked repo", () => {
@@ -152,13 +171,13 @@ test("token in a worktree of a marked repo", () => {
   const tree = join(tempDir(), "tree");
   run("git", ["worktree", "add", "-q", tree, "-b", "side"], { cwd: repo });
   const { envText } = runHook({ cwd: tree });
-  assert.match(envText, /^export GH_TOKEN=t0k$/m);
+  assert.equal(ghToken(envText), "t0k");
 });
 
 test("no token outside a marked repo", () => {
   const unmarked = gitRepo(join(tempDir(), "repo"), false);
-  assert.doesNotMatch(runHook({ cwd: unmarked }).envText, /GH_TOKEN/);
-  assert.doesNotMatch(runHook({ cwd: tempDir() }).envText, /GH_TOKEN/);
+  assert.equal(ghToken(runHook({ cwd: unmarked }).envText), "");
+  assert.equal(ghToken(runHook({ cwd: tempDir() }).envText), "");
 });
 
 test("marked repo, token file missing", () => {
@@ -169,7 +188,7 @@ test("marked repo, token file missing", () => {
   assert.ok(warning, context.slice(0, 300));
   assert.ok(warning.includes(tokenPath));
   assert.ok(context.includes(firstHeading));
-  assert.doesNotMatch(envText, /GH_TOKEN/);
+  assert.equal(ghToken(envText), "missing");
 });
 
 test("no config at all", () => {
