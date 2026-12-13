@@ -34,7 +34,8 @@ to a `gh` settings folder of its own, `~/.config/claude-stack/gh`, which then ho
 3. Clone this repo and run `scripts/setup-machine <your gist's id or URL>`.
 
 It checks the token, installs the plugin with automatic updates on, installs your extra plugins and
-tools, and adds the kit's allowed commands to `~/.claude/settings.json`. Claude may edit files
+tools, and adds the kit's allowed commands to `~/.claude/settings.json`, along with rules against
+printing the bot's token. Claude may edit files
 without asking only under your config's `CODE_FOLDER`, and session transcripts are kept for your
 config's `HISTORY_DAYS` instead of Claude Code's 30 days. It is safe to run again, and it never removes
 a permission you already have.
