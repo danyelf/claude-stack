@@ -172,11 +172,20 @@ test("merges permissions and keeps other keys", () => {
   assert.equal(r.code, 0, r.stdout + r.stderr);
   const settings = JSON.parse(s.read(s.settingsPath));
   assert.equal(settings.model, "x");
-  assert.deepEqual(settings.permissions.deny, ["Nope"]);
+  assert.equal(settings.permissions.deny[0], "Nope");
   assert.equal(settings.permissions.allow[0], "Mine");
   for (const entry of kit) {
     assert.equal(settings.permissions.allow.filter((e: string) => e === entry).length, 1, entry);
   }
+});
+
+test("denies printing the bot's token", () => {
+  const s = setup();
+  s.exec();
+  const deny: string[] = JSON.parse(s.read(s.settingsPath)).permissions.deny;
+  assert.ok(deny.includes("Bash(gh auth token:*)"));
+  assert.ok(deny.includes(`Read(/${join(s.home, ".config", "claude-github", "token")})`), deny.join(" "));
+  assert.ok(deny.includes(`Read(/${join(s.home, ".config", "claude-stack", "gh")}/**)`), deny.join(" "));
 });
 
 test("allows file edits only under CODE_FOLDER", () => {
@@ -293,11 +302,13 @@ test("a failed write gives a warning and exit 1", () => {
 });
 
 test("settings that hold everything but are formatted differently stay byte-identical", () => {
-  const original = JSON.stringify({
-    permissions: { allow: [...kit].reverse() },
-    extraKnownMarketplaces: { "claude-stack": { autoUpdate: true, source: { repo: "ada/claude-stack", source: "github" } } },
-  });
-  const s = setup({ settings: original });
+  const s = setup();
+  s.exec();
+  const settings = JSON.parse(s.read(s.settingsPath));
+  settings.permissions.allow.reverse();
+  settings.permissions.deny.reverse();
+  const original = JSON.stringify(settings);
+  writeFileSync(s.settingsPath, original);
   const r = s.exec();
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.equal(s.read(s.settingsPath), original);
