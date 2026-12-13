@@ -172,10 +172,9 @@ case "$folder" in /*) folder="/$folder" ;; esac
 merge_settings --slurpfile kit "$ROOT/permissions.json" --arg folder "$folder" \
   --arg token "/$TOKEN_FILE" --arg gh "/$(dirname "$CONFIG")/gh" \
   '(if $folder == "" then [] else ["Edit(\($folder)/**)", "Write(\($folder)/**)"] end) as $edits
-   | ["Bash(gh auth token:*)", "Bash(gh auth status --show-token:*)", "Bash(gh auth status -t:*)",
-      "Bash(git credential fill:*)", "Read(\($token))", "Read(\($gh)/**)"] as $deny
-   | .permissions.allow = ((.permissions.allow // []) as $have | $have + (($kit[0] + $edits) - $have))
-   | .permissions.deny = ((.permissions.deny // []) as $have | $have + ($deny - $have))'
+   | .permissions.allow = ((.permissions.allow // []) as $have | $have + (($kit[0].allow + $edits) - $have))
+   | .permissions.deny = ((.permissions.deny // []) as $have
+       | $have + (($kit[0].deny + ["Read(\($token))", "Read(\($gh)/**)"]) - $have))'
 case $? in
   0) say "Added the kit's permissions to $SETTINGS." ;;
   1) say "Permissions already in $SETTINGS." ;;

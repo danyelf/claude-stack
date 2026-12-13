@@ -162,7 +162,7 @@ test("installs extras", () => {
   assert.equal(readFileSync(marker, "utf8"), "one\ntwo\n");
 });
 
-const kit: string[] = JSON.parse(readFileSync(join(root, "permissions.json"), "utf8"));
+const kit: string[] = JSON.parse(readFileSync(join(root, "permissions.json"), "utf8")).allow;
 
 test("merges permissions and keeps other keys", () => {
   const s = setup({
