@@ -4,7 +4,8 @@ A Claude Code plugin that carries one person's way of working with Claude to eve
 project:
 
 - **Working rules**, loaded at the start of every session.
-- **Skills:** `stack:prep-for-merge`, `stack:drift-review` and `stack:landed`.
+- **Skills:** `stack:prep-for-merge`, `stack:drift-review`, `stack:regret-check` and
+  `stack:landed`.
 - **Guard hooks** that keep work in worktrees and use the right package manager and Python
   environment.
 - **A bot account**: Claude commits and posts as the bot, never as the owner, so the owner can
