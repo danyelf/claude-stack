@@ -30,9 +30,10 @@ Open the code behind each point before writing it down.
 ## Decide
 
 - **Redo** when one borrowed part has a list of three or more from step 3 and the owner's notes, or
-  the open issues, keep asking that part for things it was not made for. Judge each part on its own. The feature needs its own version of that part; the rest
-  of the branch can stay, so the heading names the piece to redo. Working code, a small diff and
-  requests already met don't change this verdict.
+  the open issues, keep asking that part for things it was not made for. Judge each part on its
+  own. The feature needs its own version of that part; the rest of the branch can stay, so the
+  heading names the piece to redo. Working code, a small diff and requests already met don't change
+  this verdict.
 - **Tidy first** when the design holds and a regret would cost readers or the owner something soon
   after the merge.
 - **Keep** otherwise, however many small regrets there are.
