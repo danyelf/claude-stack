@@ -17,24 +17,28 @@ dispatches it, the brief is this skill plus the PR number; nothing gets added wh
 
 1. **Bring it up to date.** In the PR's worktree, `git fetch origin && git rebase origin/main`,
    resolve conflicts, `git push --force-with-lease`.
-2. **Review.** Two reviews of the whole branch against `origin/main`:
+2. **Regret check**, when any of these holds: the owner sent the pull request back three or more
+   times, it replaces one that was closed, or it adds a new app, page or package. Follow the
+   `regret-check` skill. On **redo**, stop and put it to the owner. On **tidy first**, fix those
+   regrets under the rules below, then go on.
+3. **Review.** Two reviews of the whole branch against `origin/main`:
    - a fresh reviewer, dispatched by the `drift-review` skill's brief;
    - a correctness review (`/code-review`, or a second fresh agent asked for bugs only).
 
    Run them in parallel and wait for both.
-3. **Check every finding** by opening the cited lines. Drop what does not hold up; correct what only
+4. **Check every finding** by opening the cited lines. Drop what does not hold up; correct what only
    partly does.
-4. **Act on findings** by the rules below.
-5. **Verify.** The type checker and the project's tests; the browser or end-to-end suites the change
+5. **Act on findings** by the rules below.
+6. **Verify.** The type checker and the project's tests; the browser or end-to-end suites the change
    can break, as the project's AGENTS.md or CLAUDE.md asks (one at a time, waiting in the
    foreground); fresh screenshots in the PR if the interface changed.
-6. **Push and post the review** on the PR (format below), naming the commit the reviewers read, with
+7. **Push and post the review** on the PR (format below), naming the commit the reviewers read, with
    what became of each finding.
-7. **Review the fixes.** Mechanical ones: read the fix commits yourself and post a second comment
-   naming the new head. More than mechanical: back to step 2, reviewing only the fix commits. Stop
+8. **Review the fixes.** Mechanical ones: read the fix commits yourself and post a second comment
+   naming the new head. More than mechanical: back to step 3, reviewing only the fix commits. Stop
    after three rounds, whatever is left: if reviews keep finding things, the design is the problem,
    and that is the owner's to hear.
-8. **Report** to the owner in chat, in a few lines: ready to merge, or the questions that are theirs
+9. **Report** to the owner in chat, in a few lines: ready to merge, or the questions that are theirs
    (at most three, each with your recommendation).
 
 ## Acting on findings
