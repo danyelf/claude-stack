@@ -126,8 +126,8 @@ files as written, so a placeholder would show up literally in some places and no
 ### Rules at session start
 
 `rules.md` replaces the user's global CLAUDE.md. A `SessionStart` hook prints it as
-`additionalContext`, after the line naming the owner and bot. The hook matches `*`, so
-it runs however a session starts, including ways Claude Code adds later.
+`additionalContext`, after the line naming the owner and bot. The hook runs
+however a session starts.
 
 Claude Code caps hook text at **10,000 characters**. Beyond that, it saves the text to a file and
 shows only a 2,000-character preview. The rules must stay under the cap, and a test checks it.
