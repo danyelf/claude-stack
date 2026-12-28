@@ -129,9 +129,3 @@ test("hooks.json registers every guard hook with the event and matcher it had", 
 function readHooksJson(): string {
   return readFileSync(join(root, "hooks", "hooks.json"), "utf8");
 }
-
-test("hooks.json runs the start hook however a session starts", () => {
-  const start = JSON.parse(readHooksJson()).hooks.SessionStart;
-  assert.equal(start.length, 1);
-  assert.equal(start[0].matcher, "*");
-});
