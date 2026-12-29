@@ -8,8 +8,8 @@ project:
   `stack:landed`.
 - **Guard hooks** that keep work in worktrees and use the right package manager and Python
   environment.
-- **A bot account**: Claude commits and posts as the bot, never as the owner, so the owner can
-  review and approve Claude's pull requests.
+- **A bot account**: Claude commits as the bot everywhere, and posts as the bot in the owner's repos,
+  so the owner can review and approve Claude's pull requests.
 
 The design is in [docs/design.md](docs/design.md).
 
@@ -25,8 +25,13 @@ fill in your own values, and save it as a **secret** GitHub gist with a single f
 copies it to `~/.config/claude-stack/config`.
 
 The bot account needs a GitHub token, saved in a file on each machine (`BOT_TOKEN_FILE`). The token
-itself never goes in the config. In repos marked for the bot, the session start hook signs the bot in
-to a `gh` settings folder of its own, `~/.config/claude-stack/gh`, which then holds the token too.
+itself never goes in the config. The session start hook signs the bot in to a `gh` settings folder of
+its own, `~/.config/claude-stack/gh`, which then holds the token too.
+
+In a Claude session, `gh` and git over HTTPS use the bot in every repo under your GitHub login
+(`OWNER_LOGIN`), and your own account in every other repo. Add the bot as a collaborator to each of
+your repos that Claude works in. Where you haven't, Claude gets a reminder with the link. Git over SSH
+always uses your key.
 
 ## A new machine
 
@@ -45,8 +50,8 @@ a permission you already have.
 
 Inside a repo whose origin is on GitHub, run `scripts/new-project` from your clone of this repo.
 
-- **GitHub:** it marks the repo for the bot, invites the bot as a collaborator, creates the issue
-  labels, requires a code owner's approval to merge (repo admins may merge their own pull requests
+- **GitHub:** it marks the repo as one Claude works in (`claude.bot`), invites the bot as a
+  collaborator, creates the issue labels, requires a code owner's approval to merge (repo admins may merge their own pull requests
   past it), and turns on auto-merge.
 - **Starter files:** it writes `AGENTS.md` (with `CLAUDE.md` pointing at it), `REVIEW.md`,
   `CODEOWNERS`, `.claude/settings.json`, a pre-commit hook, and the review-freshness and auto-merge

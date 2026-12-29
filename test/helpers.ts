@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +23,13 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResu
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
   };
+}
+
+// For a command that talks to a server in this process, which spawnSync would freeze.
+export function runAsync(cmd: string, args: string[], env: Record<string, string> = {}): Promise<number> {
+  return new Promise((done, fail) => {
+    spawn(cmd, args, { env: { ...process.env, ...env }, stdio: "ignore" }).on("error", fail).on("close", (code) => done(code ?? -1));
+  });
 }
 
 export function tempDir(): string {
