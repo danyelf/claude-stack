@@ -212,7 +212,7 @@ use_npm() { PATH="$(dirname "$npm"):$PATH" "$npm" "$@"; }
 
 # ccstatusline on its own, by name, by path or through npx or bunx. With anything more on the line,
 # the command is the owner's own. A path's spaces are escaped with a backslash.
-plain='^((npx|bunx)( -y)? )?((\\.|[^\ ;&|])*/)?ccstatusline(@[^ ;&|]*)?$'
+plain='^((npx|bunx)( -y)? )?((\\.|[^\[:space:];&|<>()$`])*/)?ccstatusline(@[[:alnum:].-]+)?$'
 current="$(jq -r '(.statusLine.command? // .statusLine // "") | tostring' "$SETTINGS" 2> /dev/null)"
 if [ -n "$current" ] && ! [[ "$current" =~ $plain ]]; then
   say "Left your own status line as it is."
@@ -232,7 +232,7 @@ else
         2) warn "Could not write the status line's layout to $layout." ;;
         *) say "Copied the status line's layout to $layout." ;;
       esac
-    elif ! jq -e . "$layout" > /dev/null 2>&1; then
+    elif [ ! -s "$layout" ] || ! jq -e . "$layout" > /dev/null 2>&1; then
       warn "Could not read the status line's layout, $layout, as JSON. Fix or remove it, then run this again."
     elif same_json "$layout" "$repo_layout"; then
       say "The status line's layout already matches the repo's."

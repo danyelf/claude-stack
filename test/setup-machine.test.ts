@@ -365,8 +365,8 @@ test("installs the status line with Homebrew's npm when there is one", () => {
   assert.equal(s.log("npm"), "");
 });
 
-for (const command of ["~/my-status.sh", "~/bin/ccstatusline-wrapper.sh", "ccstatusline; ~/mine.sh", "npx ccstatusline --config ~/work.json"]) {
-  test(`leaves another status line alone: ${command}`, () => {
+for (const command of ["~/my-status.sh", "~/bin/ccstatusline-wrapper.sh", "ccstatusline; ~/mine.sh", "npx ccstatusline --config ~/work.json", "~/mine.sh\n/usr/local/bin/ccstatusline", "ccstatusline@latest>log", "$(~/x)/ccstatusline"]) {
+  test(`leaves another status line alone: ${JSON.stringify(command)}`, () => {
     const mine = { type: "command", command };
     const s = setup({ settings: JSON.stringify({ statusLine: mine }) });
     const r = s.exec();
