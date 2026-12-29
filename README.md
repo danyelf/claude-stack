@@ -8,8 +8,7 @@ project:
   `stack:landed`.
 - **Guard hooks** that keep work in worktrees and use the right package manager and Python
   environment.
-- **A bot account**: Claude commits as the bot everywhere, and posts as the bot in the owner's repos,
-  so the owner can review and approve Claude's pull requests.
+- **A bot account**, so the owner can review and approve Claude's pull requests.
 
 The design is in [docs/design.md](docs/design.md).
 

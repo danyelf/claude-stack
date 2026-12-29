@@ -162,23 +162,12 @@ test("no CLAUDE_ENV_FILE", () => {
 test("gh in the session chooses the account by repo", () => {
   const { dir } = runHook();
   const bin = tempDir();
-  fakeBin(bin, "gh", 'echo "${GH_CONFIG_DIR:-owner}"');
-  const env = { PATH: `${bin}:${process.env.PATH}`, CLAUDE_STACK_CONFIG: join(dir, "config"), GH_CONFIG_DIR: "" };
-  assert.equal(inSession(dir, `gh issue list -R ada/one; gh issue list -R grace/two`, env).stdout, `${join(dir, "gh")}\nowner\n`);
-  // Inherited from a session that was the bot
-  assert.equal(inSession(dir, "gh issue list -R grace/two", { ...env, GH_CONFIG_DIR: join(dir, "gh") }).stdout, "owner\n");
-});
-
-test("gh fails, and never runs as the owner, when the plugin's folder is gone", () => {
-  const { dir, envText } = runHook();
-  const gone = envText.replaceAll(join(root, "lib", "bin"), "/no/such/folder");
-  writeFileSync(join(dir, "env"), gone);
-  const bin = tempDir();
-  fakeBin(bin, "gh", "echo owner");
-  const r = inSession(dir, "gh issue list", { PATH: `${bin}:${process.env.PATH}` });
-  assert.equal(r.code, 1);
-  assert.equal(r.stdout, "");
-  assert.match(r.stderr, /⚠️/);
+  fakeBin(bin, "gh", 'echo "${GH_CONFIG_DIR:-owner}[$GH_TOKEN$GITHUB_TOKEN]"');
+  const env = { PATH: `${bin}:${process.env.PATH}`, CLAUDE_STACK_CONFIG: join(dir, "config"), GH_CONFIG_DIR: "", GH_TOKEN: "o", GITHUB_TOKEN: "o" };
+  const bot = join(dir, "gh");
+  assert.equal(inSession(dir, "gh issue list -R ada/one; gh issue list -R grace/two", env).stdout, `${bot}[]\nowner[]\n`);
+  // As after a login shell reorders PATH, or a plugin update deletes the script
+  assert.equal(inSession(dir, `"${join(bin, "gh")}" issue list`, env).stdout, `${bot}[]\n`);
 });
 
 test("git signs in as the bot in the owner's repos and as the owner elsewhere", async () => {
@@ -194,9 +183,10 @@ test("git signs in as the bot in the owner's repos and as the owner elsewhere", 
   try {
     // The same settings, pointed at a local server in place of GitHub.
     writeFileSync(join(dir, "env"), envText.replaceAll("https://github.com", host));
-    writeFileSync(join(dir, "gitconfig"), `[credential "${host}"]\n\thelper = "!echo username=owner; echo password=o; :"\n`);
+    // The owner's own sign-in, which must not be used behind the script's back
+    writeFileSync(join(dir, "gitconfig"), `[credential "${host}"]\n\thelper = "!echo username=wrong; echo password=w; :"\n`);
     const bin = tempDir();
-    fakeBin(bin, "gh", `case "$1" in api) echo true ;; *) cat > /dev/null; echo "username=\${GH_CONFIG_DIR:-owner}"; echo password=b ;; esac`);
+    fakeBin(bin, "gh", `case "$1" in api) echo true ;; *) cat > /dev/null; echo "username=\${GH_CONFIG_DIR:-owner}"; echo password=p ;; esac`);
     const env = {
       PATH: `${bin}:${process.env.PATH}`,
       CLAUDE_STACK_CONFIG: join(dir, "config"),
@@ -208,12 +198,12 @@ test("git signs in as the bot in the owner's repos and as the owner elsewhere", 
     const repo = join(dir, "repo");
     run("git", ["init", "-q", repo]);
     run("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"], { cwd: repo });
-    for (const path of ["ada/one.git", "ada/one", "grace/two.git", "adalovelace/three.git"]) {
+    for (const path of ["ada/one.git", "Ada/one", "grace/two.git", "adalovelace/three.git"]) {
       await runAsync("bash", ["-c", `source "${join(dir, "env")}"; git -C "${repo}" push ${host}/${path} HEAD:refs/heads/x`], env);
     }
   } finally {
     server.close();
   }
-  const bot = `${join(dir, "gh")}:b`;
-  assert.deepEqual([...new Set(seen)], [`/ada/one.git ${bot}`, `/ada/one ${bot}`, "/grace/two.git owner:o", "/adalovelace/three.git owner:o"]);
+  const bot = `${join(dir, "gh")}:p`;
+  assert.deepEqual([...new Set(seen)], [`/ada/one.git ${bot}`, `/Ada/one ${bot}`, "/grace/two.git owner:p", "/adalovelace/three.git owner:p"]);
 });
