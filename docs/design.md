@@ -178,28 +178,30 @@ Hooks run on every command, so a broken one gets in the way of everything. Two s
 
 ### The bot's identity
 
-For Claude to act as the bot in a repo, two things have to be true in that repo:
+- **Commits** carry the bot's author name and email in every repo.
+- **GitHub** access goes by who owns the repo on GitHub. In repos under the owner's login
+  (`OWNER_LOGIN`), Claude is the bot. In any other repo it is the owner, because other people
+  sometimes give the owner access personally and the bot can't get in.
 
-- **Commits** carry the bot's author name and email.
-- **GitHub** calls (`gh`) use the bot's token. They do so only in repos marked
-  `git config claude.bot true`, so a repo that isn't the owner's never gets posts from the bot.
-  There `gh` gets a settings folder with only the bot signed in, not a token in a variable: a
-  session that unset the variable would act as the owner. Git over SSH still uses the owner's key.
+The repo decides, not the folder the session started in, so moving between repos can't leave Claude
+on the wrong account. The session start hook sets this up by writing to `$CLAUDE_ENV_FILE`, which
+Claude Code applies to every later Bash command:
 
-Today a shell wrapper around `claude` sets the token, and `env` in `settings.json` sets the author
-plus the git settings beside it (`commit.gpgsign=false`, through `GIT_CONFIG_*`). The plan is for
-the session start hook to do all of it, by writing `export` lines to `$CLAUDE_ENV_FILE`. Claude Code
-applies that file to every later Bash command in the session. This needs confirming for a plugin's
-hook (see "To confirm"). If it doesn't work, `setup-machine` puts the variables in `settings.json`
-and installs the wrapper instead.
+- **`gh`** has no account setting per repo, so `lib/bin/gh` goes ahead of it on `PATH`. It works out
+  the repo from the command (`-R`, `GH_REPO`, a GitHub address, the path in `gh api repos/...`), or
+  else from the folder, then runs the real `gh`. For the bot it uses a settings folder with only the
+  bot signed in.
+- **Git over HTTPS** can choose a sign-in by address. For the owner's repos the hook replaces the
+  owner's sign-in with `lib/bin/gh`. It has to be set separately, because the owner's own sign-in
+  runs `gh` by its full path, which skips `PATH`.
+- **Git over SSH** uses the owner's key everywhere.
 
-Both work as they do today (builder's call, kept to match current behaviour):
+It never falls back to the owner in the owner's repos. With the bot's token missing, or the plugin's
+folder deleted by an update, commands there fail with a message.
 
-- The author is set for the whole session, in every repo, so Claude's commits anywhere carry the
-  bot's name.
-- The repo mark is checked once, in the folder where the session starts. A session that starts in
-  a marked repo keeps the bot's token even when it works in another repo. So the promise is about
-  where a session *starts*: a session started outside a marked repo never posts as the bot.
+When the bot can't write to one of the owner's repos, a ⚠️ line says so and links to the page that
+adds it. `gh` checks only after a command fails. Git checks each time it signs in, because it doesn't
+report a later "permission denied" to the sign-in step.
 
 ### setup-machine
 
@@ -215,8 +217,8 @@ acts, so a second run changes nothing:
 5. Install the config's extra plugins and tools.
 6. Merge the permissions list into `~/.claude/settings.json`, adding missing entries and removing
    none. File edits are allowed only under the config's `CODE_FOLDER`, so settings and token files
-   elsewhere still ask. Git config may be read without asking but not changed, because one setting
-   (`claude.bot`) decides where the bot's token goes. If the config sets `HISTORY_DAYS`, write it
+   elsewhere still ask. Git config may be read without asking but not changed, because it can
+   change who git signs in as. If the config sets `HISTORY_DAYS`, write it
    as `cleanupPeriodDays`, so session transcripts outlive Claude Code's 30-day default.
 7. Print what it did, and what it couldn't.
 
@@ -227,7 +229,9 @@ building.
 
 Run inside a repo, local and on GitHub, that the owner owns:
 
-- marks it for the bot (`git config claude.bot true`), and adds the bot as a collaborator;
+- marks it as a repo Claude works in (`git config claude.bot true`), for the owner's other tools:
+  nothing in this kit reads the mark;
+- adds the bot as a collaborator;
 - creates the issue labels: type, priority and `in-progress`;
 - writes a `CODEOWNERS` file naming the owner, and requires a code owner's approval to merge, so the
   bot's approval never counts. Repo admins may merge past the rule, because GitHub never lets the

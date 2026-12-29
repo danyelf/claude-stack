@@ -1,6 +1,6 @@
 #!/bin/bash
-# SessionStart hook: loads the rules, names the owner and bot, and writes the
-# commit author and (in a marked repo) the bot's gh settings folder to $CLAUDE_ENV_FILE.
+# SessionStart hook: loads the rules, names the owner and bot, and writes to $CLAUDE_ENV_FILE the
+# commit author and the settings that make gh and git act as the bot in the owner's repos.
 # It always exits 0: a failure here must never block the session.
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -14,10 +14,6 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "⚠️ claude-stack: jq is not installed, so the working rules, author and token were not set."
   exit 0
 fi
-
-input="$(cat)"
-cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)"
-[ -n "$cwd" ] || cwd="$PWD"
 
 owner_name="$(stack_config OWNER_NAME)"
 owner_login="$(stack_config OWNER_LOGIN)"
@@ -43,13 +39,19 @@ if [ -n "$owner_name" ] && [ -n "$owner_login" ] && [ -n "$bot_login" ]; then
   owner_line="The owner is $owner_name (GitHub \`$owner_login\`). The bot account is \`$bot_login\`."
 fi
 
+# Adds a git setting for the session. This replaces any GIT_CONFIG_* variables already set.
+git_settings=0
+git_setting() {
+  printf 'export GIT_CONFIG_KEY_%d=%q\nexport GIT_CONFIG_VALUE_%d=%q\n' "$git_settings" "$1" "$git_settings" "$2"
+  git_settings=$((git_settings + 1))
+}
+
 env_file="${CLAUDE_ENV_FILE:-}"
-marked=""
-# --local also reads a worktree's main repo, and ignores a global setting.
-[ "$(git -C "$cwd" config --local --get claude.bot 2>/dev/null)" = "true" ] && marked=1
+bot_ready=""
+[ -n "$owner_login" ] && [ -n "$bot_login" ] && bot_ready=1
 if [ -z "$env_file" ]; then
-  if [ -n "$marked" ]; then
-    warn "claude-stack: CLAUDE_ENV_FILE is not set, so gh runs as you and the commit author could not be set."
+  if [ -n "$bot_ready" ]; then
+    warn "claude-stack: CLAUDE_ENV_FILE is not set, so gh and git run as you and the commit author could not be set."
   elif [ -n "$author_name" ] && [ -n "$author_email" ]; then
     warn "claude-stack: CLAUDE_ENV_FILE is not set, so the commit author could not be set."
   fi
@@ -60,30 +62,42 @@ else
       printf 'export GIT_AUTHOR_EMAIL=%q\n' "$author_email"
       printf 'export GIT_COMMITTER_NAME=%q\n' "$author_name"
       printf 'export GIT_COMMITTER_EMAIL=%q\n' "$author_email"
-      # This replaces any GIT_CONFIG_* variables already set.
-      printf 'export GIT_CONFIG_COUNT=1\n'
-      printf 'export GIT_CONFIG_KEY_0=commit.gpgsign\n'
-      printf 'export GIT_CONFIG_VALUE_0=false\n'
+      git_setting commit.gpgsign false
     fi
-    if [ -n "$marked" ]; then
+    if [ -n "$bot_ready" ]; then
       token=""
       [ -z "$token_file" ] || token="$(tr -d '[:space:]' < "$token_file" 2>/dev/null)"
       if [ -z "$token_file" ]; then
-        warn "claude-stack: this repo is marked for the bot, but BOT_TOKEN_FILE is not set in the config, so gh and git can't reach GitHub."
+        warn "claude-stack: BOT_TOKEN_FILE is not set in the config, so gh and git can't reach GitHub in $owner_login's repos."
       elif [ -z "$token" ]; then
-        warn "claude-stack: this repo is marked for the bot, but the token file $token_file is missing or empty, so gh and git can't reach GitHub."
+        warn "claude-stack: the token file $token_file is missing or empty, so gh and git can't reach GitHub in $owner_login's repos."
       fi
-      # The bot is signed in to a gh settings folder of its own. A token in GH_TOKEN could be unset,
-      # and gh would fall back to the owner's login. With no token it gets one that fails, because
-      # with none at all git would use the owner's.
-      gh_dir="$(dirname "$config_file")/gh"
+      # The bot is signed in to a gh settings folder of its own. With no token it gets one that
+      # fails, so its commands stop with an error and never run as the owner.
+      gh_dir="$(stack_bot_gh_dir)"
       mkdir -p "$gh_dir" && new="$(mktemp "$gh_dir/new.XXXXXX")" &&
         printf 'github.com:\n    user: %s\n    oauth_token: %s\n    git_protocol: https\n' \
           "$bot_login" "${token:-missing}" > "$new" && mv "$new" "$gh_dir/hosts.yml" ||
-        warn "claude-stack: could not write $gh_dir/hosts.yml, so gh may run as you."
-      printf 'unset GH_TOKEN GITHUB_TOKEN\nexport GH_CONFIG_DIR=%q\n' "$gh_dir"
+        warn "claude-stack: could not write $gh_dir/hosts.yml, so gh and git can't reach GitHub in $owner_login's repos."
+
+      # A session started from another one can inherit the bot's folder, which would make every repo the bot's.
+      printf '[ "${GH_CONFIG_DIR:-}" != %q ] || unset GH_CONFIG_DIR\n' "$gh_dir"
+
+      # lib/bin/gh chooses the account for each gh command, by repo.
+      bin="$(cd "$here/../lib/bin" && pwd)"
+      printf 'export PATH=%q:"$PATH"\n' "$bin"
+      # A plugin update can delete this version's folder, and the real gh would then run as the owner.
+      printf '[ -x %q ] || gh() { echo "⚠️ claude-stack was updated and its gh is gone. Start a new session." >&2; return 1; }\n' "$bin/gh"
+
+      # Git signs in to the owner's repos through the same script. The empty helper drops the
+      # owner's sign-in there; useHttpPath tells the script which repo it is.
+      repos="credential.https://github.com/$owner_login"
+      git_setting "$repos.helper" ""
+      git_setting "$repos.helper" "!$(printf '%q' "$bin/gh") auth git-credential"
+      git_setting "$repos.useHttpPath" true
     fi
-  } >> "$env_file" 2>/dev/null || warn "claude-stack: could not write to $env_file, so no author or token is set."
+    [ "$git_settings" = 0 ] || printf 'export GIT_CONFIG_COUNT=%d\n' "$git_settings"
+  } >> "$env_file" 2>/dev/null || warn "claude-stack: could not write to $env_file, so gh and git run as you and no author is set."
 fi
 
 rules="$(cat "$here/../rules.md" 2>/dev/null)"

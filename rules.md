@@ -51,17 +51,18 @@ These rules apply in every repo. A repo's own CLAUDE.md or AGENTS.md adds what i
 
 ## The bot account
 
-- Claude's commits and GitHub activity are the bot account's, never the owner's. The session sets
-  the commit author, so commit with a plain `git commit`. Never pass `--author`, `-c user.name` or
-  `-c user.email`, and never write a commit identity into a repo's config or docs.
-- `gh` acts as the bot only in repos marked with `git config claude.bot true`. Before posting
-  anything, check `gh api user --jq .login`. If it isn't the bot, stop and tell the owner. If a
-  post must go out as the owner, it starts with `🤖 Claude:`.
+- Claude's commits are the bot account's, never the owner's. The session sets the commit author,
+  so commit with a plain `git commit`. Never pass `--author`, `-c user.name` or `-c user.email`, and
+  never write a commit identity into a repo's config or docs.
+- The repo decides the account: `gh`, and git over HTTPS, act as the bot in repos under the owner's
+  GitHub login and as the owner everywhere else. Before posting anything, run
+  `gh api user --jq .login` in the repo. If one of the owner's repos doesn't answer with the bot,
+  stop and tell the owner. A post that goes out as the owner starts with `🤖 Claude:`.
 - When a pull request is ready for the owner, request their review so GitHub notifies them
   (`gh pr edit <N> --add-reviewer <owner's login>`). Do this once when it first comes to them, and
   again only if it comes back after more changes.
-- The bot reaches only repos it is a collaborator on. A 404 on a private repo means exactly that:
-  tell the owner, and don't switch accounts.
+- The bot reaches only repos it is a collaborator on. When it isn't one, a ⚠️ line says how to add
+  it: pass that on to the owner, and don't switch accounts.
 
 ## Fail loudly
 

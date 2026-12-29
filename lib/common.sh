@@ -40,3 +40,8 @@ stack_config() {
   [ -n "$value" ] && printf '%s\n' "$value"
   return 0
 }
+
+# The gh settings folder where only the bot is signed in.
+stack_bot_gh_dir() {
+  printf '%s\n' "$(dirname "$(stack_config_path)")/gh"
+}
