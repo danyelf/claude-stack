@@ -45,6 +45,23 @@ without asking only under your config's `CODE_FOLDER`, and session transcripts a
 config's `HISTORY_DAYS` instead of Claude Code's 30 days. It is safe to run again, and it never removes
 a permission you already have.
 
+## The status line
+
+`setup-machine` puts two lines under every session, drawn by
+[ccstatusline](https://www.npmjs.com/package/ccstatusline):
+
+- **Session and machine:** folder, how full the context is, model, load (Mac only) and memory.
+- **Usage and Git:** 5-hour usage and when it resets, weekly usage, branch, changed lines, and the
+  branch's pull request and its checks.
+
+If you already have a different status line, it is left alone.
+
+- **To change it,** run `ccstatusline`, which edits this machine's layout,
+  `~/.config/ccstatusline/settings.json`. Then run `setup-machine` again: it prints the command that
+  copies your change into `statusline.json` here, ready to commit.
+- **To update it,** or to pick up a layout changed on another machine, pull and run `setup-machine`
+  again.
+
 ## A new project
 
 Inside a repo whose origin is on GitHub, run `scripts/new-project` from your clone of this repo.

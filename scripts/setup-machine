@@ -198,6 +198,53 @@ case "$days" in
     ;;
 esac
 
+# --- Status line ----------------------------------------------------------
+# Prints a file's JSON in one fixed form, so formatting doesn't count as a difference.
+json() { jq -cS . "$1" 2> /dev/null; }
+
+layout="$HOME/.config/ccstatusline/settings.json"
+# Homebrew's npm if there is one. With a tool that switches Node versions, the npm on PATH installs
+# under whichever version is active, and the status line would stay on an old copy.
+npm="$(command -v npm)"
+prefix="$(brew --prefix 2> /dev/null)" && [ -x "$prefix/bin/npm" ] && npm="$prefix/bin/npm"
+use_npm() { PATH="$(dirname "$npm"):$PATH" "$npm" "$@"; }
+
+current="$(jq -r '.statusLine // "" | tostring' "$SETTINGS" 2> /dev/null)"
+if [ -n "$current" ] && [[ "$current" != *ccstatusline* ]]; then
+  say "Left your own status line as it is."
+elif [ -z "$npm" ]; then
+  warn "The status line needs npm, and it is missing. Install Node, then run this again."
+else
+  if use_npm install -g ccstatusline@latest > /dev/null 2> "$TMP/err"; then
+    say "ccstatusline is installed and up to date."
+  else
+    warn "npm install -g ccstatusline@latest failed: $(head -n 1 "$TMP/err")"
+  fi
+  bar="$(use_npm prefix -g 2> /dev/null)/bin/ccstatusline"
+  if [ -x "$bar" ]; then
+    if [ ! -f "$layout" ]; then
+      write_if_changed "$layout" "$ROOT/statusline.json"
+      case $? in
+        2) warn "Could not write the status line's layout to $layout." ;;
+        *) say "Copied the status line's layout to $layout." ;;
+      esac
+    elif [ "$(json "$layout")" = "$(json "$ROOT/statusline.json")" ]; then
+      say "The status line's layout already matches the repo's."
+    else
+      say "The status line's layout on this machine differs from the repo's. Neither was changed."
+      printf '  To keep this machine'"'"'s: cp %q %q\n' "$layout" "$ROOT/statusline.json"
+      printf '  To use the repo'"'"'s:      cp %q %q\n' "$ROOT/statusline.json" "$layout"
+    fi
+    merge_settings --arg bar "$bar" \
+      '.statusLine = ({refreshInterval: 10} + (.statusLine // {}) + {type: "command", command: $bar})'
+    case $? in
+      0) say "Turned on the status line." ;;
+      1) say "Status line already on." ;;
+      *) warn_merge $? "turn on the status line" ;;
+    esac
+  fi
+fi
+
 # --- 7. Summary -----------------------------------------------------------
 if [ "$FAILED" = 0 ]; then
   say "Done. Start a new Claude Code session to pick up the plugin."

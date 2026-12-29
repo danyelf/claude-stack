@@ -27,6 +27,8 @@ type Setup = {
   origin?: string;
   settings?: string;
   configEnv?: string;
+  brew?: boolean;
+  npmFails?: boolean;
 };
 
 function setup(opts: Setup = {}) {
@@ -40,6 +42,7 @@ function setup(opts: Setup = {}) {
   cpSync(join(root, "scripts", "setup-machine"), join(clone, "scripts", "setup-machine"));
   cpSync(join(root, "lib"), join(clone, "lib"), { recursive: true });
   cpSync(join(root, "permissions.json"), join(clone, "permissions.json"));
+  cpSync(join(root, "statusline.json"), join(clone, "statusline.json"));
   cpSync(join(root, ".claude-plugin"), join(clone, ".claude-plugin"), { recursive: true });
   run("git", ["init", "-q"], { cwd: clone });
   run("git", ["remote", "add", "origin", opts.origin ?? "https://github.com/ada/claude-stack.git"], { cwd: clone });
@@ -80,6 +83,24 @@ case "$1 $2 $3" in
 esac`,
   );
 
+  // Each npm installs into its own folder, as Homebrew's and a version switcher's do.
+  const fakeNpm = (folder: string, prefix: string) => {
+    mkdirSync(folder, { recursive: true });
+    fakeBin(
+      folder,
+      "npm",
+      `${opts.npmFails ? 'echo "no network" >&2; exit 1' : ""}
+case "$*" in
+  "install -g ccstatusline@latest") mkdir -p "${prefix}/bin" && touch "${prefix}/bin/ccstatusline" && chmod +x "${prefix}/bin/ccstatusline" ;;
+  "prefix -g") echo "${prefix}" ;;
+esac`,
+    );
+  };
+  const brew = join(dir, "brew");
+  fakeNpm(bin, join(dir, "node"));
+  if (opts.brew) fakeNpm(join(brew, "bin"), brew);
+  fakeBin(bin, "brew", opts.brew ? `echo "${brew}"` : "exit 1");
+
   const exec = () =>
     run(join(clone, "scripts", "setup-machine"), ["ada-gist-id"], {
       env: { HOME: home, PATH: `${bin}:${process.env.PATH}`, CLAUDE_STACK_CONFIG: opts.configEnv ?? "" },
@@ -93,6 +114,7 @@ esac`,
     dir, home, clone, exec, read, log,
     configPath: join(home, ".config", "claude-stack", "config"),
     settingsPath: join(home, ".claude", "settings.json"),
+    layoutPath: join(home, ".config", "ccstatusline", "settings.json"),
     gist,
   };
 }
@@ -321,4 +343,72 @@ test("permissions.allow of the wrong type gets an accurate warning and is left a
   assert.equal(r.code, 1);
   assert.match(r.stdout + r.stderr, /⚠️.*wrong kind of value/);
   assert.equal(JSON.parse(s.read(s.settingsPath)).permissions.allow, "oops");
+});
+
+const layout = readFileSync(join(root, "statusline.json"), "utf8");
+const statusLine = (s: ReturnType<typeof setup>) => JSON.parse(s.read(s.settingsPath)).statusLine;
+
+test("sets up the status line", () => {
+  const s = setup();
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(s.layoutPath), layout);
+  assert.deepEqual(statusLine(s), { type: "command", command: join(s.dir, "node", "bin", "ccstatusline"), refreshInterval: 10 });
+});
+
+test("installs the status line with Homebrew's npm when there is one", () => {
+  const s = setup({ brew: true });
+  s.exec();
+  assert.equal(statusLine(s).command, join(s.dir, "brew", "bin", "ccstatusline"));
+  assert.equal(s.log("npm"), "");
+});
+
+test("leaves another status line alone", () => {
+  const mine = { type: "command", command: "~/my-status.sh" };
+  const s = setup({ settings: JSON.stringify({ statusLine: mine }) });
+  const r = s.exec();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual(statusLine(s), mine);
+  assert.equal(s.log("npm"), "");
+  assert.ok(!existsSync(s.layoutPath));
+});
+
+test("keeps the refresh rate of a ccstatusline already in place", () => {
+  const s = setup({ settings: JSON.stringify({ statusLine: { type: "command", command: "npx -y ccstatusline@latest", refreshInterval: 30 } }) });
+  s.exec();
+  assert.deepEqual(statusLine(s), { type: "command", command: join(s.dir, "node", "bin", "ccstatusline"), refreshInterval: 30 });
+});
+
+test("a status line layout that differs from the repo's is left alone, with a command each way", () => {
+  const s = setup();
+  s.exec();
+  writeFileSync(s.layoutPath, '{"version":4,"lines":[]}');
+  const r = s.exec();
+  const ours = join(s.clone, "statusline.json");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(s.layoutPath), '{"version":4,"lines":[]}');
+  assert.equal(s.read(ours), layout);
+  // Each command does what it says.
+  const commands = r.stdout.split("\n").filter((line) => line.includes("cp ")).map((line) => line.slice(line.indexOf("cp ")));
+  assert.equal(commands.length, 2, r.stdout);
+  run("bash", ["-c", commands[0]]);
+  assert.equal(s.read(ours), '{"version":4,"lines":[]}');
+  writeFileSync(ours, layout);
+  run("bash", ["-c", commands[1]]);
+  assert.equal(s.read(s.layoutPath), layout);
+});
+
+test("the same layout in another format doesn't count as different", () => {
+  const s = setup();
+  s.exec();
+  writeFileSync(s.layoutPath, JSON.stringify(JSON.parse(layout)));
+  assert.doesNotMatch(s.exec().stdout, /differs/);
+});
+
+test("says when the status line can't be installed, and doesn't turn it on", () => {
+  const s = setup({ npmFails: true });
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /⚠️.*ccstatusline.*no network/);
+  assert.equal(statusLine(s), undefined);
 });

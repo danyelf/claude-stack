@@ -224,7 +224,12 @@ acts, so a second run changes nothing:
    elsewhere still ask. Git config may be read without asking but not changed, because it can
    change who git signs in as. If the config sets `HISTORY_DAYS`, write it
    as `cleanupPeriodDays`, so session transcripts outlive Claude Code's 30-day default.
-7. Print what it did, and what it couldn't.
+7. Set up the status line, unless the owner already has a different one: install or update
+   [ccstatusline](https://www.npmjs.com/package/ccstatusline), copy `statusline.json` to where it
+   reads its layout, and turn it on. The layout is a copy rather than a link, so the clone can move
+   and the bar doesn't change with the branch. If the two differ, neither is changed, because the
+   script can't tell which is newer.
+8. Print what it did, and what it couldn't.
 
 Which allowed commands belong in the kit, and which belong to one machine, is sorted while
 building.
