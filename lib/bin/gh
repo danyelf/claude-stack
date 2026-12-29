@@ -1,7 +1,8 @@
 #!/bin/bash
-# Stands in front of the real gh in Claude's sessions: runs it as the bot in the owner's repos and
-# as the owner everywhere else. The repo is the one the command names, or else the folder's.
-# Git's sign-in for the owner's repos comes here too, as `gh auth git-credential`.
+# Stands in front of the real gh in Claude's sessions: runs it as the owner in other people's repos
+# and where the folder has no remote, and as the bot everywhere else. The repo is the one the
+# command names, or else the folder's. One it can't make out gets the bot, so a mistake never acts as the owner.
+# Git's sign-in to GitHub comes here too, as `gh auth git-credential`.
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../common.sh
@@ -9,15 +10,20 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 real=""
 while IFS= read -r candidate; do
-  [ "$candidate" -ef "$here/gh" ] || { real="$candidate"; break; }
+  # Skip this script, and any other version of it that a plugin update left on PATH.
+  [ -e "$(dirname "$candidate")/../common.sh" ] || { real="$candidate"; break; }
 done < <(type -ap gh)
 [ -n "$real" ] || { echo "gh: command not found" >&2; exit 127; }
+
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # Prints owner/repo for a repo as gh takes it: owner/repo, github.com/owner/repo or any address in it.
 repo_of() {
   local name
   case "$1" in git@* | ssh://*) github_slug "$1"; return ;; esac
-  name="${1#https://}"
+  name="${1#http://}"
+  name="${name#https://}"
+  name="${name#www.}"
   case "$name" in
     github.com/*) name="${name#github.com/}" ;;
     */*/*) return ;; # another host
@@ -25,56 +31,81 @@ repo_of() {
   [[ "$name" =~ ^([^/]+)/([^/?#]+) ]] && printf '%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]%.git}"
 }
 
+is_owners() { [ "$(lower "${1%%/*}")" = "$(lower "$owner")" ]; }
+
 # Prints the repo the command names, or nothing.
 named_repo() {
-  local arg prev="" address="" flag="" place=""
+  local arg prev="" flag="" place="" maybe="" found takes_repo=""
   local api='^(https://api\.github\.com)?/?repos/([^/{:]+/[^/?]+)'
+  # These take a repo as a plain argument, and ignore GH_REPO.
+  if [ "$1" = repo ]; then
+    case "$2" in create | deploy-key | autolink) ;; *) takes_repo=1 ;; esac
+  fi
   for arg in "$@"; do
-    case "$prev" in -R | --repo) flag="$arg" ;; esac
+    if [[ "$prev" = --repo || "$prev" =~ ^-[a-zA-Z]*R$ ]]; then flag="$arg"; fi
+    found=""
     case "$arg" in
       *[[:space:]]*) ;; # text, not a repo
       --repo=*) flag="${arg#--repo=}" ;;
-      -R?*) flag="${arg#-R}" ;;
-      https://github.com/*/* | git@github.com:*/*)
-        case "$prev" in
-          -b | --body | -t | --title | -n | --notes | -c | --comment | -d | --description) ;;
-          *) address="${address:-$arg}" ;;
-        esac ;;
+      -R?*) flag="${arg#-R}"; flag="${flag#=}" ;;
+      http*://github.com/*/* | http*://www.github.com/*/* | git@github.com:*/* | ssh://git@github.com/*/*) found="$arg" ;;
       *)
         if [ "$1" = api ] && [[ "$arg" =~ $api ]]; then
           place="${place:-${BASH_REMATCH[2]}}"
-        elif [ "$1" = repo ] && [ "$2" != create ] && [[ "$arg" =~ ^[^-/][^/]*/[^/]+$ ]]; then
-          place="${place:-$arg}"
+        elif [ -n "$takes_repo" ] && [[ "$arg" =~ ^((www\.)?github\.com/)?[^-/][^/]*/[^/]+$ ]]; then
+          found="$arg"
         fi ;;
     esac
+    if [ -n "$found" ]; then
+      case "$prev" in
+        -b | --body | -t | --title | -n | --notes | --description) ;; # text
+        # On/off flags, so what follows is the repo.
+        --approve | --request-changes | --squash | --merge | --rebase | --auto | --admin | --web | --clone | --comments)
+          place="${place:-$found}" ;;
+        # After any other flag it may be that flag's value, so it counts only toward the bot.
+        -*) ! is_owners "$(repo_of "$found")" || maybe="$found" ;;
+        *) place="${place:-$found}" ;;
+      esac
+    fi
     prev="$arg"
   done
-  printf '%s\n' "${address:-${flag:-${place:-${GH_REPO:-}}}}"
+  found="${place:-${flag:-$maybe}}"
+  [ -n "$found$takes_repo" ] || found="${GH_REPO:-}"
+  printf '%s\n' "$found"
 }
 
 # Prints the repo gh would pick in this folder: the one set with `gh repo set-default`, or else
-# the first of the remotes in the order gh tries them.
+# the first remote that may be on GitHub, in the order gh tries them. Prints nothing when it can't
+# read that remote's address, and fails when there are no remotes.
 folder_repo() {
-  local resolved remote slug
-  resolved="$(git config --get-regexp '^remote\..*\.gh-resolved$' 2>/dev/null | head -n 1)"
-  case "$resolved" in
-    "") ;;
-    *" base") resolved="${resolved#remote.}"; resolved="${resolved%.gh-resolved base}" ;;
-    *) repo_of "${resolved#* }"; return ;;
-  esac
+  local remotes remote chosen url
+  remotes="$(git remote 2>/dev/null)"
+  [ -n "$remotes" ] || return 1
+  remotes="$(for remote in upstream github origin; do printf '%s\n' "$remotes" | grep -x "$remote"; done
+    printf '%s\n' "$remotes" | grep -vx -e upstream -e github -e origin)"
   while IFS= read -r remote; do
-    [ -n "$remote" ] || continue
-    slug="$(github_slug "$(git remote get-url "$remote" 2>/dev/null)")"
-    [ -z "$slug" ] || { printf '%s\n' "$slug"; return; }
-  done < <(printf '%s\n' "$resolved" upstream github origin; git remote 2>/dev/null)
+    chosen="$(git config --get "remote.$remote.gh-resolved")" || continue
+    [ "$chosen" = base ] || { repo_of "$chosen"; return 0; }
+    remotes="$remote"
+    break
+  done <<< "$remotes"
+  while IFS= read -r remote; do
+    url="$(git remote get-url "$remote" 2>/dev/null)"
+    case "$url" in
+      *[gG]it[hH]ub*) ;;
+      http*://* | file:* | /* | .*) continue ;; # plainly somewhere else
+    esac
+    github_slug "$url"
+    break
+  done <<< "$remotes"
+  return 0
 }
-
-lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # If the bot can't write to the repo, says so and how to fix it. Any other trouble stays quiet:
 # the command's own message covers it.
 remind() {
   local access problem
+  [ -n "$slug" ] || return
   access="$("$real" api "repos/$slug" --jq .permissions.push 2>&1 < /dev/null)"
   case "$access" in
     false) problem="$bot can't write to $slug." ;;
@@ -90,24 +121,29 @@ remind() {
   printf '⚠️ %s\n' "$problem" >&2
 }
 
-request=""
-if [ "$1 $2 $3" = "auth git-credential get" ]; then
-  request="$(cat)"
-  # Git sends the path only for the owner's repos, where the session start hook asks for it.
-  slug="$(repo_of "$(printf '%s\n' "$request" | sed -n 's/^path=//p')")"
-else
-  named="$(named_repo "$@")"
-  if [ -n "$named" ]; then slug="$(repo_of "$named")"; else slug="$(folder_repo)"; fi
-fi
-
 owner="$(stack_config OWNER_LOGIN)"
 bot="$(stack_config BOT_LOGIN)"
-as_bot=""
-if [ -n "$slug" ] && [ -n "$owner" ] && [ -n "$bot" ] && [ "$(lower "${slug%%/*}")" = "$(lower "$owner")" ]; then
-  as_bot=1
-  unset GH_TOKEN GITHUB_TOKEN
-  GH_CONFIG_DIR="$(stack_bot_gh_dir)"
-  export GH_CONFIG_DIR
+[ -n "$owner" ] && [ -n "$bot" ] || exec "$real" "$@"
+
+request="" as_bot=1
+if [ "$1 $2 $3" = "auth git-credential get" ]; then
+  request="$(cat)"
+  slug="$(repo_of "github.com/$(printf '%s\n' "$request" | sed -n 's/^path=//p')")"
+else
+  named="$(named_repo "$@")"
+  if [ -n "$named" ]; then
+    slug="$(repo_of "$named")"
+  else
+    slug="$(folder_repo)" || as_bot=""
+  fi
+fi
+[ -z "$slug" ] || is_owners "$slug" || as_bot=""
+
+bot_dir="$(stack_bot_gh_dir)"
+if [ -n "$as_bot" ]; then
+  export GH_CONFIG_DIR="$bot_dir"
+elif [ "${GH_CONFIG_DIR:-}" = "$bot_dir" ]; then
+  unset GH_CONFIG_DIR
 fi
 
 if [ -n "$request" ]; then

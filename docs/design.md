@@ -187,17 +187,21 @@ The repo decides, not the folder the session started in, so moving between repos
 on the wrong account. The session start hook sets this up by writing to `$CLAUDE_ENV_FILE`, which
 Claude Code applies to every later Bash command:
 
+- **The bot is the default.** The hook points `gh` at a settings folder with only the bot signed in.
 - **`gh`** has no account setting per repo, so `lib/bin/gh` goes ahead of it on `PATH`. It works out
   the repo from the command (`-R`, `GH_REPO`, a GitHub address, the path in `gh api repos/...`), or
-  else from the folder, then runs the real `gh`. For the bot it uses a settings folder with only the
-  bot signed in.
-- **Git over HTTPS** can choose a sign-in by address. For the owner's repos the hook replaces the
-  owner's sign-in with `lib/bin/gh`. It has to be set separately, because the owner's own sign-in
-  runs `gh` by its full path, which skips `PATH`.
+  else from the folder, and switches to the owner for other people's repos and where the folder has
+  no remote.
+- **Git over HTTPS** signs in to GitHub through the same script. It has to be set separately, because
+  the owner's own sign-in runs `gh` by its full path, which skips `PATH`.
 - **Git over SSH** uses the owner's key everywhere.
 
-It never falls back to the owner in the owner's repos. With the bot's token missing, or the plugin's
-folder deleted by an update, commands there fail with a message.
+A mistake should fail as the bot, never pass as the owner. So a repo the script can't make out gets
+the bot, and so does anything that runs `gh` without the script, such as a login shell (`zsh -l`)
+that puts its own folders first on `PATH`. With the bot's token missing, the bot's commands fail.
+
+The script lives in the plugin's folder for that version. If an update deletes that folder, git over
+HTTPS fails in sessions that were already open, and `gh` is the bot everywhere, until a new session.
 
 When the bot can't write to one of the owner's repos, a ⚠️ line says so and links to the page that
 adds it. `gh` checks only after a command fails. Git checks each time it signs in, because it doesn't

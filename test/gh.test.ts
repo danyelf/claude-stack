@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fakeBin, run, tempDir, writeConfig } from "./helpers.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -28,7 +28,7 @@ function machine(setup: Setup = {}) {
   "api repos/"*"--jq .permissions.push") ${access} ;;
   "api user/repository_invitations"*) echo "${setup.invited ?? ""}" ;;
   *)
-    if [ "\${GH_CONFIG_DIR:-}" = "${join(dir, "gh")}" ]; then echo "bot [\${GH_TOKEN:-}\${GITHUB_TOKEN:-}]"; else echo owner; fi
+    if [ "\${GH_CONFIG_DIR:-}" = "${join(dir, "gh")}" ]; then echo bot; else echo owner; fi
     [ "$1 $2" != "auth git-credential" ] || cat
     exit ${setup.exit ?? 0} ;;
 esac`,
@@ -36,10 +36,8 @@ esac`,
   const env: Record<string, string> = {
     PATH: `${wrapperDir}:${bin}:${process.env.PATH}`,
     CLAUDE_STACK_CONFIG: writeConfig(dir, { OWNER_LOGIN: "ada", BOT_LOGIN: "ada-bot" }),
-    GH_CONFIG_DIR: "",
+    GH_CONFIG_DIR: join(dir, "gh"), // as the session start hook leaves it
     GH_REPO: "",
-    GH_TOKEN: "owners",
-    GITHUB_TOKEN: "owners",
   };
   const log = () => (existsSync(join(bin, "gh.log")) ? readFileSync(join(bin, "gh.log"), "utf8").trim().split("\n") : []);
   return { dir, bin, env, log };
@@ -65,7 +63,6 @@ test("the folder's repo decides", () => {
   assert.equal(account(repo({}), ["issue", "list"]), "owner");
   assert.equal(account(repo({ origin: "git@github.com:Ada/one.git" }), ["issue", "list"]), "bot");
   assert.equal(account(repo({ origin: "https://github.com/adalovelace/one" }), ["issue", "list"]), "owner");
-  assert.equal(account(repo({ origin: "https://example.com/ada/one" }), ["issue", "list"]), "owner");
 });
 
 test("a subfolder and a worktree count as the repo", () => {
@@ -92,6 +89,8 @@ test("in a fork, the repo gh works on decides", () => {
   assert.equal(account(fork, ["pr", "list"]), "owner");
   run("git", ["config", "remote.origin.gh-resolved", "base"], { cwd: fork });
   assert.equal(account(fork, ["pr", "list"]), "bot");
+  run("git", ["config", "remote.upstream.gh-resolved", "base"], { cwd: fork });
+  assert.equal(account(fork, ["pr", "list"]), "owner");
 });
 
 test("a repo named in the command beats the folder", () => {
@@ -105,10 +104,18 @@ test("a repo named in the command beats the folder", () => {
     [["issue", "list"], { GH_REPO: "NAME" }],
     [["pr", "view", "https://github.com/NAME/pull/3"]],
     [["pr", "review", "-c", "-R", "NAME", "-b", "ok"]],
+    [["pr", "list", "-R=NAME"]],
+    [["pr", "merge", "-sR", "NAME"]],
+    [["pr", "list", "-R", "http://www.github.com/NAME"]],
     [["api", "repos/NAME/issues"]],
     [["api", "-X", "POST", "/repos/NAME/issues", "-f", "title=x"]],
     [["api", "https://api.github.com/repos/NAME"]],
     [["repo", "view", "NAME"]],
+    [["repo", "view", "github.com/NAME"]],
+    [["repo", "view", "ssh://git@github.com/NAME"]],
+    [["repo", "fork", "--clone", "NAME"]],
+    [["pr", "merge", "--squash", "https://github.com/NAME/pull/3"]],
+    [["pr", "review", "--approve", "https://github.com/NAME/pull/3"]],
     [["repo", "clone", "git@github.com:NAME.git"]],
   ];
   for (const [args, env] of cases) {
@@ -125,6 +132,64 @@ test("a repo mentioned in a post doesn't decide", () => {
   assert.equal(account(mine, ["issue", "comment", "1", "-b", "https://github.com/grace/two has it"]), "bot");
 });
 
+test("in the owner's repos, a flag's value never switches to the owner", () => {
+  const url = "https://github.com/grace/two/issues/1";
+  for (const args of [
+    ["issue", "create", "--parent", url],
+    ["pr", "merge", "3", "--subject", url],
+    ["repo", "edit", "--homepage", "https://github.com/grace/two"],
+    ["repo", "edit", "--homepage", "example.com/docs"],
+    ["repo", "edit", "--default-branch", "release/v2"],
+    ["repo", "view", "-b", "feature/x"],
+    ["repo", "deploy-key", "add", "keys/id.pub"],
+    ["repo", "sync", "--source", "grace/two", "ada/one"],
+  ])
+    assert.equal(account(mine, args), "bot", args.join(" "));
+  assert.equal(account(mine, ["repo", "edit"], { GH_REPO: "grace/two" }), "bot", "gh repo ignores GH_REPO");
+});
+
+test("an address of the owner's repo gets the bot even after an on/off flag", () => {
+  for (const args of [
+    ["pr", "merge", "-d", "https://github.com/ada/one/pull/3"],
+    ["pr", "review", "-c", "https://github.com/ada/one/pull/3", "-b", "ok"],
+    ["pr", "review", "--comment", "https://github.com/ada/one/pull/3", "-b", "ok"],
+  ])
+    assert.equal(account(theirs, args), "bot", args.join(" "));
+  assert.equal(account(theirs, ["issue", "comment", "1", "-b", "https://github.com/ada/one/issues/3"]), "owner");
+});
+
+test("a repo that can't be made out gets the bot", () => {
+  for (const url of ["git@github-work:ada/one.git", "ssh://git@ssh.github.com:443/ada/one.git", "https://GitHub.com/ada/one"])
+    assert.equal(account(repo({ origin: url }), ["issue", "list"]), "bot", url);
+  assert.equal(account(theirs, ["issue", "list", "-R", "GitHub.com/ada/one"]), "bot");
+  const mixed = repo({ colleague: "https://github.com/grace/one", origin: "git@github-work:ada/one.git" });
+  assert.equal(account(mixed, ["issue", "list"]), "bot", "an unknown origin beats a known colleague");
+  const resolved = repo({ origin: "https://github.com/ada/one" });
+  run("git", ["config", "remote.origin.gh-resolved", "ghe.example/ada/one"], { cwd: resolved });
+  assert.equal(account(resolved, ["issue", "list"]), "bot");
+});
+
+test("remotes that are plainly not on GitHub are passed over", () => {
+  assert.equal(account(repo({ origin: "https://github.com/grace/two", upstream: "https://gitlab.com/x/two" }), ["issue", "list"]), "owner");
+  assert.equal(account(repo({ origin: "/srv/two.git", fork: "https://github.com/grace/two" }), ["issue", "list"]), "owner");
+  assert.equal(account(repo({ origin: "https://github.com/ada/one", upstream: "../one" }), ["issue", "list"]), "bot");
+});
+
+test("another version of this script on PATH is passed over", () => {
+  const old = join(tempDir(), "lib");
+  cpSync(join(root, "lib"), old, { recursive: true });
+  for (const PATH of [`${join(old, "bin")}:${m.env.PATH}`, m.env.PATH.replace(":", `:${join(old, "bin")}:`)]) {
+    assert.equal(account(theirs, ["issue", "list"], { PATH }), "owner");
+    assert.equal(account(mine, ["issue", "list"], { PATH }), "bot");
+  }
+});
+
+test("a gh started by gh chooses again", () => {
+  const box = machine();
+  fakeBin(box.bin, "gh", `[ "$1" != dash ] || exec gh issue list -R grace/two; [ -n "\${GH_CONFIG_DIR:-}" ] && echo bot || echo owner`);
+  assert.equal(run("gh", ["dash"], { cwd: mine, env: box.env }).stdout, "owner\n");
+});
+
 test("commands that name no repo go by the folder", () => {
   assert.equal(account(mine, ["api", "user"]), "bot");
   assert.equal(account(theirs, ["api", "user"]), "owner");
@@ -132,12 +197,8 @@ test("commands that name no repo go by the folder", () => {
   assert.equal(account(tempDir(), ["repo", "create", "ada/new"]), "owner");
 });
 
-test("the bot never runs with a token from the environment", () => {
-  assert.equal(run("gh", ["issue", "list"], { cwd: mine, env: m.env }).stdout.trim(), "bot []");
-});
-
 test("with no config, gh is left alone", () => {
-  assert.equal(account(mine, ["issue", "list"], { CLAUDE_STACK_CONFIG: "/no/such/config" }), "owner");
+  assert.equal(account(mine, ["issue", "list"], { CLAUDE_STACK_CONFIG: "/no/such/config", GH_CONFIG_DIR: "" }), "owner");
 });
 
 test("no real gh on PATH", () => {
@@ -185,13 +246,15 @@ test("a command that works makes no extra request", () => {
 test("git's sign-in goes by the address git asks about, not the folder", () => {
   const ask = (path: string, setup: Setup = {}) =>
     run("gh", ["auth", "git-credential", "get"], {
-      cwd: theirs,
+      cwd: mine,
       env: machine(setup).env,
-      input: `protocol=https\nhost=github.com\n${path}\n`,
+      input: `protocol=https\nhost=github.com\npath=${path}\n\n`,
     });
-  const r = ask("path=ada/one.git\n");
-  assert.match(r.stdout, /^bot \[\]\nprotocol=https\nhost=github\.com\npath=ada\/one\.git\n/);
+  const r = ask("ada/one.git");
+  assert.match(r.stdout, /^bot\nprotocol=https\nhost=github\.com\npath=ada\/one\.git\n/);
   assert.equal(r.stderr, "");
-  assert.match(ask("path=ada/one.git\n", { access: "read" }).stderr, /⚠️ ada-bot can't write to ada\/one\./);
-  assert.match(ask("").stdout, /^owner\nprotocol=https/);
+  assert.match(ask("Ada/one").stdout, /^bot\n/);
+  assert.match(ask("ada/one.git/info/lfs").stdout, /^bot\n/);
+  assert.match(ask("grace/two.git").stdout, /^owner\n/);
+  assert.match(ask("ada/one.git", { access: "read" }).stderr, /⚠️ ada-bot can't write to ada\/one\./);
 });

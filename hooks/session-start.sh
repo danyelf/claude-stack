@@ -1,6 +1,6 @@
 #!/bin/bash
 # SessionStart hook: loads the rules, names the owner and bot, and writes to $CLAUDE_ENV_FILE the
-# commit author and the settings that make gh and git act as the bot in the owner's repos.
+# commit author and the settings that make gh and git act as the bot, except in other people's repos.
 # It always exits 0: a failure here must never block the session.
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -80,21 +80,20 @@ else
           "$bot_login" "${token:-missing}" > "$new" && mv "$new" "$gh_dir/hosts.yml" ||
         warn "claude-stack: could not write $gh_dir/hosts.yml, so gh and git can't reach GitHub in $owner_login's repos."
 
-      # A session started from another one can inherit the bot's folder, which would make every repo the bot's.
-      printf '[ "${GH_CONFIG_DIR:-}" != %q ] || unset GH_CONFIG_DIR\n' "$gh_dir"
+      # The bot is the default, so anything that gets past lib/bin/gh doesn't act as the owner.
+      # A token in the environment would win over the folder.
+      printf 'unset GH_TOKEN GITHUB_TOKEN\nexport GH_CONFIG_DIR=%q\n' "$gh_dir"
 
-      # lib/bin/gh chooses the account for each gh command, by repo.
+      # lib/bin/gh switches to the owner for other people's repos.
       bin="$(cd "$here/../lib/bin" && pwd)"
       printf 'export PATH=%q:"$PATH"\n' "$bin"
-      # A plugin update can delete this version's folder, and the real gh would then run as the owner.
-      printf '[ -x %q ] || gh() { echo "⚠️ claude-stack was updated and its gh is gone. Start a new session." >&2; return 1; }\n' "$bin/gh"
 
-      # Git signs in to the owner's repos through the same script. The empty helper drops the
-      # owner's sign-in there; useHttpPath tells the script which repo it is.
-      repos="credential.https://github.com/$owner_login"
-      git_setting "$repos.helper" ""
-      git_setting "$repos.helper" "!$(printf '%q' "$bin/gh") auth git-credential"
-      git_setting "$repos.useHttpPath" true
+      # Git signs in to GitHub through the same script. The empty helper drops the owner's own
+      # sign-in; useHttpPath tells the script which repo it is.
+      github="credential.https://github.com"
+      git_setting "$github.helper" ""
+      git_setting "$github.helper" "!$(printf '%q' "$bin/gh") auth git-credential"
+      git_setting "$github.useHttpPath" true
     fi
     [ "$git_settings" = 0 ] || printf 'export GIT_CONFIG_COUNT=%d\n' "$git_settings"
   } >> "$env_file" 2>/dev/null || warn "claude-stack: could not write to $env_file, so gh and git run as you and no author is set."

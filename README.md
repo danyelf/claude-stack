@@ -8,8 +8,7 @@ project:
   `stack:landed`.
 - **Guard hooks** that keep work in worktrees and use the right package manager and Python
   environment.
-- **A bot account**: Claude commits as the bot everywhere, and posts as the bot in the owner's repos,
-  so the owner can review and approve Claude's pull requests.
+- **A bot account**, so the owner can review and approve Claude's pull requests.
 
 The design is in [docs/design.md](docs/design.md).
 
@@ -28,10 +27,10 @@ The bot account needs a GitHub token, saved in a file on each machine (`BOT_TOKE
 itself never goes in the config. The session start hook signs the bot in to a `gh` settings folder of
 its own, `~/.config/claude-stack/gh`, which then holds the token too.
 
-In a Claude session, `gh` and git over HTTPS use the bot in every repo under your GitHub login
-(`OWNER_LOGIN`), and your own account in every other repo. Add the bot as a collaborator to each of
-your repos that Claude works in. Where you haven't, Claude gets a reminder with the link. Git over SSH
-always uses your key.
+In a Claude session, `gh` and git over HTTPS use your own account in other people's repos and where
+there is no remote, and the bot everywhere else. Your repos are those under `OWNER_LOGIN`. Add the
+bot as a collaborator to each one that Claude works in. Where you haven't, Claude gets a reminder with
+the link. Git over SSH always uses your key.
 
 ## A new machine
 

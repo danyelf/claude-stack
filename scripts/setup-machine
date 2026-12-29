@@ -170,7 +170,7 @@ case "$folder" in /*) folder="/$folder" ;; esac
 # The deny rules stop a session printing the bot's token by accident. They don't hide it: a script
 # can still read the files, as gh does.
 merge_settings --slurpfile kit "$ROOT/permissions.json" --arg folder "$folder" \
-  --arg token "/$TOKEN_FILE" --arg gh "/$(dirname "$CONFIG")/gh" \
+  --arg token "/$TOKEN_FILE" --arg gh "/$(stack_bot_gh_dir)" \
   '(if $folder == "" then [] else ["Edit(\($folder)/**)", "Write(\($folder)/**)"] end) as $edits
    | .permissions.allow = ((.permissions.allow // []) as $have | $have + (($kit[0].allow + $edits) - $have))
    | .permissions.deny = ((.permissions.deny // []) as $have

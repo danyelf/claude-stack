@@ -28,7 +28,7 @@ SLUG="$(github_slug "$ORIGIN")"
 
 say "Setting up $SLUG (owner $OWNER, bot $BOT)"
 
-# The mark other tools read to know Claude works in this repo. Nothing in this kit reads it.
+# The mark other tools read to know Claude works in this repo.
 if [ "$(git config --get claude.bot)" = "true" ]; then
   say "Repo mark: already set (claude.bot)"
 else
