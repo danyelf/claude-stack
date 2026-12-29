@@ -54,8 +54,8 @@ These rules apply in every repo. A repo's own CLAUDE.md or AGENTS.md adds what i
 - Claude's commits are the bot account's, never the owner's. The session sets the commit author,
   so commit with a plain `git commit`. Never pass `--author`, `-c user.name` or `-c user.email`, and
   never write a commit identity into a repo's config or docs.
-- The repo decides the account: `gh`, and git over HTTPS, act as the bot in repos under the owner's
-  GitHub login and as the owner everywhere else. Before posting anything, run
+- The repo decides the account: `gh`, and git over HTTPS, act as the owner in other people's repos
+  and where there is no remote, and as the bot everywhere else. Before posting anything, run
   `gh api user --jq .login` in the repo. If one of the owner's repos doesn't answer with the bot,
   stop and tell the owner. A post that goes out as the owner starts with `🤖 Claude:`.
 - When a pull request is ready for the owner, request their review so GitHub notifies them

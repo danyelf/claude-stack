@@ -200,6 +200,9 @@ A mistake should fail as the bot, never pass as the owner. So a repo the script 
 the bot, and so does anything that runs `gh` without the script, such as a login shell (`zsh -l`)
 that puts its own folders first on `PATH`. With the bot's token missing, the bot's commands fail.
 
+The script lives in the plugin's folder for that version. If an update deletes that folder, git over
+HTTPS fails in sessions that were already open, and `gh` is the bot everywhere, until a new session.
+
 When the bot can't write to one of the owner's repos, a ⚠️ line says so and links to the page that
 adds it. `gh` checks only after a command fails. Git checks each time it signs in, because it doesn't
 report a later "permission denied" to the sign-in step.

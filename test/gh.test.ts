@@ -164,6 +164,15 @@ test("a repo that can't be made out gets the bot", () => {
   assert.equal(account(theirs, ["issue", "list", "-R", "GitHub.com/ada/one"]), "bot");
   const mixed = repo({ colleague: "https://github.com/grace/one", origin: "git@github-work:ada/one.git" });
   assert.equal(account(mixed, ["issue", "list"]), "bot", "an unknown origin beats a known colleague");
+  const resolved = repo({ origin: "https://github.com/ada/one" });
+  run("git", ["config", "remote.origin.gh-resolved", "ghe.example/ada/one"], { cwd: resolved });
+  assert.equal(account(resolved, ["issue", "list"]), "bot");
+});
+
+test("remotes that are plainly not on GitHub are passed over", () => {
+  assert.equal(account(repo({ origin: "https://github.com/grace/two", upstream: "https://gitlab.com/x/two" }), ["issue", "list"]), "owner");
+  assert.equal(account(repo({ origin: "/srv/two.git", fork: "https://github.com/grace/two" }), ["issue", "list"]), "owner");
+  assert.equal(account(repo({ origin: "https://github.com/ada/one", upstream: "../one" }), ["issue", "list"]), "bot");
 });
 
 test("another version of this script on PATH is passed over", () => {

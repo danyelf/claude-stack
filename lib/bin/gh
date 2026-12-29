@@ -1,7 +1,7 @@
 #!/bin/bash
 # Stands in front of the real gh in Claude's sessions: runs it as the owner in other people's repos
-# and where the folder has no remote, and as the bot everywhere else. The repo is the one the command names, or
-# else the folder's. One it can't make out gets the bot, so a mistake never acts as the owner.
+# and where the folder has no remote, and as the bot everywhere else. The repo is the one the
+# command names, or else the folder's. One it can't make out gets the bot, so a mistake never acts as the owner.
 # Git's sign-in to GitHub comes here too, as `gh auth git-credential`.
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -75,22 +75,30 @@ named_repo() {
 }
 
 # Prints the repo gh would pick in this folder: the one set with `gh repo set-default`, or else
-# the first of the remotes in the order gh tries them. Prints ? when that remote isn't an address
-# it knows, and nothing when there are no remotes.
+# the first remote that may be on GitHub, in the order gh tries them. Prints nothing when it can't
+# read that remote's address, and fails when there are no remotes.
 folder_repo() {
-  local remotes remote chosen slug
+  local remotes remote chosen url
   remotes="$(git remote 2>/dev/null)"
-  [ -n "$remotes" ] || return
+  [ -n "$remotes" ] || return 1
   remotes="$(for remote in upstream github origin; do printf '%s\n' "$remotes" | grep -x "$remote"; done
     printf '%s\n' "$remotes" | grep -vx -e upstream -e github -e origin)"
   while IFS= read -r remote; do
     chosen="$(git config --get "remote.$remote.gh-resolved")" || continue
-    [ "$chosen" = base ] || { repo_of "$chosen"; return; }
+    [ "$chosen" = base ] || { repo_of "$chosen"; return 0; }
     remotes="$remote"
     break
   done <<< "$remotes"
-  slug="$(github_slug "$(git remote get-url "${remotes%%$'\n'*}" 2>/dev/null)")"
-  printf '%s\n' "${slug:-?}"
+  while IFS= read -r remote; do
+    url="$(git remote get-url "$remote" 2>/dev/null)"
+    case "$url" in
+      *[gG]it[hH]ub*) ;;
+      http*://* | file:* | /* | .*) continue ;; # plainly somewhere else
+    esac
+    github_slug "$url"
+    break
+  done <<< "$remotes"
+  return 0
 }
 
 # If the bot can't write to the repo, says so and how to fix it. Any other trouble stays quiet:
@@ -117,7 +125,6 @@ owner="$(stack_config OWNER_LOGIN)"
 bot="$(stack_config BOT_LOGIN)"
 [ -n "$owner" ] && [ -n "$bot" ] || exec "$real" "$@"
 
-# slug is the repo, or empty for one that can't be made out.
 request="" as_bot=1
 if [ "$1 $2 $3" = "auth git-credential get" ]; then
   request="$(cat)"
@@ -127,14 +134,11 @@ else
   if [ -n "$named" ]; then
     slug="$(repo_of "$named")"
   else
-    slug="$(folder_repo)"
-    [ -n "$slug" ] || as_bot=""
-    slug="${slug#\?}"
+    slug="$(folder_repo)" || as_bot=""
   fi
 fi
 [ -z "$slug" ] || is_owners "$slug" || as_bot=""
 
-# The session's own setting is the bot's folder, for anything that runs gh without this script.
 bot_dir="$(stack_bot_gh_dir)"
 if [ -n "$as_bot" ]; then
   export GH_CONFIG_DIR="$bot_dir"
