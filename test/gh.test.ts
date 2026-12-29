@@ -111,6 +111,11 @@ test("a repo named in the command beats the folder", () => {
     [["api", "-X", "POST", "/repos/NAME/issues", "-f", "title=x"]],
     [["api", "https://api.github.com/repos/NAME"]],
     [["repo", "view", "NAME"]],
+    [["repo", "view", "github.com/NAME"]],
+    [["repo", "view", "ssh://git@github.com/NAME"]],
+    [["repo", "fork", "--clone", "NAME"]],
+    [["pr", "merge", "--squash", "https://github.com/NAME/pull/3"]],
+    [["pr", "review", "--approve", "https://github.com/NAME/pull/3"]],
     [["repo", "clone", "git@github.com:NAME.git"]],
   ];
   for (const [args, env] of cases) {
@@ -147,6 +152,7 @@ test("an address of the owner's repo gets the bot even after an on/off flag", ()
   for (const args of [
     ["pr", "merge", "-d", "https://github.com/ada/one/pull/3"],
     ["pr", "review", "-c", "https://github.com/ada/one/pull/3", "-b", "ok"],
+    ["pr", "review", "--comment", "https://github.com/ada/one/pull/3", "-b", "ok"],
   ])
     assert.equal(account(theirs, args), "bot", args.join(" "));
   assert.equal(account(theirs, ["issue", "comment", "1", "-b", "https://github.com/ada/one/issues/3"]), "owner");
@@ -156,6 +162,8 @@ test("a repo that can't be made out gets the bot", () => {
   for (const url of ["git@github-work:ada/one.git", "ssh://git@ssh.github.com:443/ada/one.git", "https://GitHub.com/ada/one"])
     assert.equal(account(repo({ origin: url }), ["issue", "list"]), "bot", url);
   assert.equal(account(theirs, ["issue", "list", "-R", "GitHub.com/ada/one"]), "bot");
+  const mixed = repo({ colleague: "https://github.com/grace/one", origin: "git@github-work:ada/one.git" });
+  assert.equal(account(mixed, ["issue", "list"]), "bot", "an unknown origin beats a known colleague");
 });
 
 test("another version of this script on PATH is passed over", () => {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Stands in front of the real gh in Claude's sessions: runs it as the owner in other people's repos
-# and outside any repo, and as the bot everywhere else. The repo is the one the command names, or
+# and where the folder has no remote, and as the bot everywhere else. The repo is the one the command names, or
 # else the folder's. One it can't make out gets the bot, so a mistake never acts as the owner.
 # Git's sign-in to GitHub comes here too, as `gh auth git-credential`.
 
@@ -48,17 +48,20 @@ named_repo() {
       *[[:space:]]*) ;; # text, not a repo
       --repo=*) flag="${arg#--repo=}" ;;
       -R?*) flag="${arg#-R}"; flag="${flag#=}" ;;
-      http*://github.com/*/* | http*://www.github.com/*/* | git@github.com:*/*) found="$arg" ;;
+      http*://github.com/*/* | http*://www.github.com/*/* | git@github.com:*/* | ssh://git@github.com/*/*) found="$arg" ;;
       *)
         if [ "$1" = api ] && [[ "$arg" =~ $api ]]; then
           place="${place:-${BASH_REMATCH[2]}}"
-        elif [ -n "$takes_repo" ] && [[ "$arg" =~ ^[^-/][^/]*/[^/]+$ ]]; then
+        elif [ -n "$takes_repo" ] && [[ "$arg" =~ ^((www\.)?github\.com/)?[^-/][^/]*/[^/]+$ ]]; then
           found="$arg"
         fi ;;
     esac
     if [ -n "$found" ]; then
       case "$prev" in
-        -b | --body | -t | --title | -n | --notes | --comment | --description) ;; # text
+        -b | --body | -t | --title | -n | --notes | --description) ;; # text
+        # On/off flags, so what follows is the repo.
+        --approve | --request-changes | --squash | --merge | --rebase | --auto | --admin | --web | --clone | --comments)
+          place="${place:-$found}" ;;
         # After any other flag it may be that flag's value, so it counts only toward the bot.
         -*) ! is_owners "$(repo_of "$found")" || maybe="$found" ;;
         *) place="${place:-$found}" ;;
@@ -72,8 +75,8 @@ named_repo() {
 }
 
 # Prints the repo gh would pick in this folder: the one set with `gh repo set-default`, or else
-# the first of the remotes in the order gh tries them. Prints ? when the remotes aren't
-# addresses it knows, and nothing when there are none.
+# the first of the remotes in the order gh tries them. Prints ? when that remote isn't an address
+# it knows, and nothing when there are no remotes.
 folder_repo() {
   local remotes remote chosen slug
   remotes="$(git remote 2>/dev/null)"
@@ -86,11 +89,8 @@ folder_repo() {
     remotes="$remote"
     break
   done <<< "$remotes"
-  while IFS= read -r remote; do
-    slug="$(github_slug "$(git remote get-url "$remote" 2>/dev/null)")"
-    [ -z "$slug" ] || { printf '%s\n' "$slug"; return; }
-  done <<< "$remotes"
-  echo "?"
+  slug="$(github_slug "$(git remote get-url "${remotes%%$'\n'*}" 2>/dev/null)")"
+  printf '%s\n' "${slug:-?}"
 }
 
 # If the bot can't write to the repo, says so and how to fix it. Any other trouble stays quiet:
