@@ -34,6 +34,9 @@ write_if_changed() {
   return 2
 }
 
+# Whether two JSON files say the same thing, whatever their formatting.
+same_json() { [ "$(jq -cS . "$1" 2> /dev/null)" = "$(jq -cS . "$2" 2> /dev/null)" ]; }
+
 # Applies a jq filter (the arguments, as for jq) to settings.json. Returns 0 if the file
 # changed, 1 if it was already right, 2 if the file isn't a JSON object, 3 if the write
 # failed, 4 if the filter couldn't be applied (a key holds a value of the wrong type).
@@ -47,7 +50,7 @@ merge_settings() {
     echo '{}' > "$current"
   fi
   jq "$@" "$current" > "$next" 2> /dev/null || return 4
-  if [ -f "$SETTINGS" ] && [ "$(jq -cS . "$SETTINGS")" = "$(jq -cS . "$next")" ]; then
+  if [ -f "$SETTINGS" ] && same_json "$SETTINGS" "$next"; then
     return 1
   fi
   write_if_changed "$SETTINGS" "$next"
@@ -198,7 +201,59 @@ case "$days" in
     ;;
 esac
 
-# --- 7. Summary -----------------------------------------------------------
+# --- 7. The status line ---------------------------------------------------
+layout="$HOME/.config/ccstatusline/settings.json"
+repo_layout="$ROOT/statusline.json"
+# Homebrew's npm if there is one. With a tool that switches Node versions, the npm on PATH installs
+# under whichever version is active, and the status line would stay on an old copy.
+npm="$(command -v npm)"
+prefix="$(brew --prefix 2> /dev/null)" && [ -x "$prefix/bin/npm" ] && npm="$prefix/bin/npm"
+use_npm() { PATH="$(dirname "$npm"):$PATH" "$npm" "$@"; }
+
+# ccstatusline on its own, by name, by path or through npx or bunx. With anything more on the line,
+# the command is the owner's own. A path's spaces are escaped with a backslash.
+plain='^((npx|bunx)( -y)? )?((\\.|[^\[:space:];&|<>()$`])*/)?ccstatusline(@[[:alnum:].-]+)?$'
+current="$(jq -r '(.statusLine.command? // .statusLine // "") | tostring' "$SETTINGS" 2> /dev/null)"
+if [ -n "$current" ] && ! [[ "$current" =~ $plain ]]; then
+  say "Left your own status line as it is."
+elif [ -z "$npm" ]; then
+  warn "The status line needs npm, and it is missing. Install Node, then run this again."
+else
+  if use_npm install -g ccstatusline@latest > /dev/null 2> "$TMP/err"; then
+    say "ccstatusline is installed and up to date."
+  else
+    warn "npm install -g ccstatusline@latest failed: $(head -n 1 "$TMP/err")"
+  fi
+  bar="$(use_npm prefix -g 2> /dev/null)/bin/ccstatusline"
+  if [ -x "$bar" ]; then
+    if [ ! -e "$layout" ] && [ ! -L "$layout" ]; then
+      write_if_changed "$layout" "$repo_layout"
+      case $? in
+        2) warn "Could not write the status line's layout to $layout." ;;
+        *) say "Copied the status line's layout to $layout." ;;
+      esac
+    elif [ ! -s "$layout" ] || ! jq -e . "$layout" > /dev/null 2>&1; then
+      warn "Could not read the status line's layout, $layout, as JSON. Fix or remove it, then run this again."
+    elif same_json "$layout" "$repo_layout"; then
+      say "The status line's layout already matches the repo's."
+    else
+      say "The status line's layout on this machine differs from the repo's. Neither was changed."
+      printf '  To keep this machine'"'"'s: cp %q %q\n' "$layout" "$repo_layout"
+      printf '  To use the repo'"'"'s:      cp %q %q\n' "$repo_layout" "$layout"
+    fi
+    merge_settings --arg bar "$(printf %q "$bar")" \
+      '.statusLine = ({refreshInterval: 10} + (.statusLine // {}) + {type: "command", command: $bar})'
+    case $? in
+      0) say "Turned on the status line." ;;
+      1) say "Status line already on." ;;
+      *) warn_merge $? "turn on the status line" ;;
+    esac
+  else
+    warn "There is no $bar, so the status line was not turned on."
+  fi
+fi
+
+# --- 8. Summary -----------------------------------------------------------
 if [ "$FAILED" = 0 ]; then
   say "Done. Start a new Claude Code session to pick up the plugin."
 else

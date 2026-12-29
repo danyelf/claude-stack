@@ -1,0 +1,138 @@
+{
+  "version": 4,
+  "lines": [
+    [
+      {
+        "id": "dir",
+        "type": "current-working-dir",
+        "color": "blue",
+        "rawValue": true,
+        "metadata": {
+          "segments": "2"
+        }
+      },
+      {
+        "id": "s1",
+        "type": "separator"
+      },
+      {
+        "id": "ctx",
+        "type": "context-bar",
+        "color": "green"
+      },
+      {
+        "id": "s2",
+        "type": "separator"
+      },
+      {
+        "id": "model",
+        "type": "model",
+        "color": "cyan",
+        "rawValue": true
+      },
+      {
+        "id": "s3",
+        "type": "separator"
+      },
+      {
+        "id": "load",
+        "type": "custom-command",
+        "color": "yellow",
+        "commandPath": "[ \"$(uname)\" != Darwin ] || echo \"Load: $(sysctl -n vm.loadavg | awk '{print $2}')/$(sysctl -n hw.ncpu)\"",
+        "timeout": 1000
+      },
+      {
+        "id": "s4",
+        "type": "separator"
+      },
+      {
+        "id": "mem",
+        "type": "free-memory",
+        "color": "magenta"
+      }
+    ],
+    [
+      {
+        "id": "use5",
+        "type": "session-usage",
+        "color": "cyan",
+        "metadata": {
+          "hide": "no-data"
+        }
+      },
+      {
+        "id": "u1",
+        "type": "separator"
+      },
+      {
+        "id": "reset5",
+        "type": "reset-timer",
+        "color": "brightBlack",
+        "metadata": {
+          "hide": "no-data"
+        }
+      },
+      {
+        "id": "u2",
+        "type": "separator"
+      },
+      {
+        "id": "use7",
+        "type": "weekly-usage",
+        "color": "cyan",
+        "metadata": {
+          "hide": "no-data"
+        }
+      },
+      {
+        "id": "u3",
+        "type": "separator"
+      },
+      {
+        "id": "branch",
+        "type": "git-branch",
+        "color": "magenta",
+        "metadata": {
+          "hide": "no-git"
+        }
+      },
+      {
+        "id": "s5",
+        "type": "separator"
+      },
+      {
+        "id": "changes",
+        "type": "git-changes",
+        "color": "yellow",
+        "metadata": {
+          "hide": "no-git"
+        }
+      },
+      {
+        "id": "s6",
+        "type": "separator"
+      },
+      {
+        "id": "pr",
+        "type": "git-review",
+        "color": "cyan",
+        "metadata": {
+          "hide": "no-git,no-data,title"
+        }
+      },
+      {
+        "id": "s7",
+        "type": "separator"
+      },
+      {
+        "id": "ci",
+        "type": "git-ci-status",
+        "color": "green",
+        "metadata": {
+          "hide": "no-git,no-data"
+        }
+      }
+    ]
+  ],
+  "customCommandCacheTtlSeconds": 5
+}

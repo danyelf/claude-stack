@@ -51,7 +51,7 @@ In outline (the rules file says it in full):
   later.
 - The status board. The owner's board is a separate repo with its own plugin. This kit must work
   without it and must not mention it.
-- Machine preferences: terminal integration, status line, voice, and recording tools such as
+- Machine preferences: terminal integration, voice, and recording tools such as
   HypAware. They stay in each machine's own settings, or are listed as extra installs in the
   owner's private config.
 - The architecture review and audit skills. They belong here, but they're designed separately,
@@ -224,7 +224,12 @@ acts, so a second run changes nothing:
    elsewhere still ask. Git config may be read without asking but not changed, because it can
    change who git signs in as. If the config sets `HISTORY_DAYS`, write it
    as `cleanupPeriodDays`, so session transcripts outlive Claude Code's 30-day default.
-7. Print what it did, and what it couldn't.
+7. Set up the status line, unless the owner already has a different one: install or update
+   [ccstatusline](https://www.npmjs.com/package/ccstatusline), copy `statusline.json` to where it
+   reads its layout, and turn it on. The layout is a copy rather than a link, so the clone can move
+   and the bar doesn't change with the branch. If the two differ, neither is changed, because the
+   script can't tell which is newer.
+8. Print what it did, and what it couldn't.
 
 Which allowed commands belong in the kit, and which belong to one machine, is sorted while
 building.
