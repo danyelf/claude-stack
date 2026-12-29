@@ -15,7 +15,7 @@ The design is in [docs/design.md](docs/design.md).
 ## What it needs
 
 `git`, `gh`, `jq`, `perl` and Claude Code. Node 24 runs the tests and the new projects' pre-commit
-hook.
+hook, and its `npm` installs the status line.
 
 ## Your config
 
@@ -47,20 +47,16 @@ a permission you already have.
 
 ## The status line
 
-`setup-machine` puts two lines under every session, drawn by
-[ccstatusline](https://www.npmjs.com/package/ccstatusline):
-
-- **Session and machine:** folder, how full the context is, model, load (Mac only) and memory.
-- **Usage and Git:** 5-hour usage and when it resets, weekly usage, branch, changed lines, and the
-  branch's pull request and its checks.
-
-If you already have a different status line, it is left alone.
+`setup-machine` puts two lines under every session, about the session, the machine, your usage and the
+branch. [ccstatusline](https://www.npmjs.com/package/ccstatusline) draws them from the layout in
+[statusline.json](statusline.json). If you already have a different status line, it is left alone.
 
 - **To change it,** run `ccstatusline`, which edits this machine's layout,
   `~/.config/ccstatusline/settings.json`. Then run `setup-machine` again: it prints the command that
   copies your change into `statusline.json` here, ready to commit.
-- **To update it,** or to pick up a layout changed on another machine, pull and run `setup-machine`
-  again.
+- **To pick up a layout changed on another machine,** pull and run `setup-machine` again: it prints
+  the command that copies the repo's layout over this machine's.
+- **To update ccstatusline,** run `setup-machine` again.
 
 ## A new project
 

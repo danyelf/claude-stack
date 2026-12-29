@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { join } from "node:path";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { fakeBin, run, tempDir } from "./helpers.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -29,6 +29,8 @@ type Setup = {
   configEnv?: string;
   brew?: boolean;
   npmFails?: boolean;
+  npmPrefix?: string;
+  npmElsewhere?: boolean;
 };
 
 function setup(opts: Setup = {}) {
@@ -92,12 +94,12 @@ esac`,
       `${opts.npmFails ? 'echo "no network" >&2; exit 1' : ""}
 case "$*" in
   "install -g ccstatusline@latest") mkdir -p "${prefix}/bin" && touch "${prefix}/bin/ccstatusline" && chmod +x "${prefix}/bin/ccstatusline" ;;
-  "prefix -g") echo "${prefix}" ;;
+  "prefix -g") echo "${prefix}${opts.npmElsewhere ? "-elsewhere" : ""}" ;;
 esac`,
     );
   };
   const brew = join(dir, "brew");
-  fakeNpm(bin, join(dir, "node"));
+  fakeNpm(bin, join(dir, opts.npmPrefix ?? "node"));
   if (opts.brew) fakeNpm(join(brew, "bin"), brew);
   fakeBin(bin, "brew", opts.brew ? `echo "${brew}"` : "exit 1");
 
@@ -363,14 +365,23 @@ test("installs the status line with Homebrew's npm when there is one", () => {
   assert.equal(s.log("npm"), "");
 });
 
-test("leaves another status line alone", () => {
-  const mine = { type: "command", command: "~/my-status.sh" };
-  const s = setup({ settings: JSON.stringify({ statusLine: mine }) });
-  const r = s.exec();
-  assert.equal(r.code, 0, r.stdout + r.stderr);
-  assert.deepEqual(statusLine(s), mine);
-  assert.equal(s.log("npm"), "");
-  assert.ok(!existsSync(s.layoutPath));
+for (const command of ["~/my-status.sh", "~/bin/ccstatusline-wrapper.sh", "ccstatusline; ~/mine.sh", "npx ccstatusline --config ~/work.json"]) {
+  test(`leaves another status line alone: ${command}`, () => {
+    const mine = { type: "command", command };
+    const s = setup({ settings: JSON.stringify({ statusLine: mine }) });
+    const r = s.exec();
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.deepEqual(statusLine(s), mine);
+    assert.equal(s.log("npm"), "");
+    assert.ok(!existsSync(s.layoutPath));
+  });
+}
+
+test("the status line's command runs from a folder with a space in its name", () => {
+  const s = setup({ npmPrefix: "my node" });
+  s.exec();
+  assert.equal(run("bash", ["-c", statusLine(s).command]).code, 0);
+  assert.match(s.exec().stdout, /Status line already on/);
 });
 
 test("keeps the refresh rate of a ccstatusline already in place", () => {
@@ -410,5 +421,32 @@ test("says when the status line can't be installed, and doesn't turn it on", () 
   const r = s.exec();
   assert.equal(r.code, 1);
   assert.match(r.stdout, /⚠️.*ccstatusline.*no network/);
+  assert.equal(statusLine(s), undefined);
+});
+
+test("a status line layout that isn't valid JSON is never offered to the repo", () => {
+  const s = setup();
+  s.exec();
+  writeFileSync(s.layoutPath, '{"version":4,');
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /⚠️.*as JSON/);
+  assert.equal(s.read(s.layoutPath), '{"version":4,');
+  assert.doesNotMatch(r.stdout, /To keep this machine's/);
+});
+
+test("a link to a status line layout that is missing is left alone", () => {
+  const s = setup();
+  mkdirSync(dirname(s.layoutPath), { recursive: true });
+  symlinkSync(join(s.dir, "missing.json"), s.layoutPath);
+  s.exec();
+  assert.ok(lstatSync(s.layoutPath).isSymbolicLink());
+});
+
+test("says when npm puts the status line somewhere else", () => {
+  const s = setup({ npmElsewhere: true });
+  const r = s.exec();
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /⚠️.*status line was not turned on/);
   assert.equal(statusLine(s), undefined);
 });

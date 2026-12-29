@@ -51,7 +51,7 @@ In outline (the rules file says it in full):
   later.
 - The status board. The owner's board is a separate repo with its own plugin. This kit must work
   without it and must not mention it.
-- Machine preferences: terminal integration, status line, voice, and recording tools such as
+- Machine preferences: terminal integration, voice, and recording tools such as
   HypAware. They stay in each machine's own settings, or are listed as extra installs in the
   owner's private config.
 - The architecture review and audit skills. They belong here, but they're designed separately,

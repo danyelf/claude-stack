@@ -38,7 +38,7 @@
         "id": "load",
         "type": "custom-command",
         "color": "yellow",
-        "commandPath": "echo \"Load: $(sysctl -n vm.loadavg | awk '{print $2}')/$(sysctl -n hw.ncpu)\"",
+        "commandPath": "[ \"$(uname)\" != Darwin ] || echo \"Load: $(sysctl -n vm.loadavg | awk '{print $2}')/$(sysctl -n hw.ncpu)\"",
         "timeout": 1000
       },
       {
