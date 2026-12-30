@@ -66,8 +66,8 @@ function setup(opts: Setup = {}) {
     bin,
     "gh",
     `case "$1 $2" in
-  "gist view") cat "${join(dir, "gist.txt")}" ;;
-  "api gists") ${opts.gists ? `jq -r "\${@: -1}" "${join(dir, "gists.json")}"` : 'echo "not signed in" >&2; exit 1'} ;;
+  "gist view") case "$3" in ada-gist-id | c0nf1g) cat "${join(dir, "gist.txt")}" ;; *) echo "not found" >&2; exit 1 ;; esac ;;
+  "api gists") jq -r "\${@: -1}" "${join(dir, "gists.json")}" ;;
   "api user") echo "${opts.login ?? "ada-bot"}" ;;
   "auth setup-git") ;;
 esac`,
@@ -147,16 +147,12 @@ test("finds the config gist when no id is given", () => {
   assert.match(s.log("gh"), /gist view c0nf1g --raw/);
 });
 
-for (const [name, gists, message] of [
-  ["there is no config gist", otherGists, /⚠️.*no secret gist/],
-  ["there are two config gists", [configGist, { ...configGist, id: "0ther" }], /⚠️.*more than one secret gist/],
-  ["the gists can't be listed", undefined, /⚠️.*not signed in/],
-] as const) {
-  test(`stops when no id is given and ${name}`, () => {
-    const s = setup({ gists: gists && [...gists] });
+for (const [count, gists] of [["no", otherGists], ["two", [configGist, { ...configGist, id: "0ther" }]]] as const) {
+  test(`stops when no id is given and there are ${count} config gists`, () => {
+    const s = setup({ gists: [...gists] });
     const r = s.exec([]);
     assert.equal(r.code, 1);
-    assert.match(r.stdout, message);
+    assert.match(r.stdout, /⚠️[^]*one secret gist is described as/);
     assert.ok(!existsSync(s.configPath));
   });
 }

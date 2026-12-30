@@ -69,18 +69,9 @@ warn_merge() {
 }
 
 # --- 1. The config gist ---------------------------------------------------
-gist="${1:-}"
-if [ -z "$gist" ]; then
-  described="claude-stack config"
-  gist="$(gh api gists --paginate --jq ".[] | select(.public == false and .description == \"$described\") | .id" 2> "$TMP/err")" ||
-    stop "Could not list your gists with gh ($(head -n 1 "$TMP/err")). Check that gh is signed in as you."
-  case "$gist" in
-    "") stop "Found no secret gist described as '$described'. Check that gh is signed in as you, and give the gist that description or pass its id." ;;
-    *$'\n'*) stop "Found more than one secret gist described as '$described'. Pass the id of the one to use." ;;
-  esac
-fi
+gist="${1:-$(gh api gists --paginate --jq '.[] | select(.public == false and .description == "claude-stack config") | .id')}"
 if ! gh gist view "$gist" --raw > "$TMP/config" 2> "$TMP/err" || [ ! -s "$TMP/config" ]; then
-  stop "Could not read the config gist '$gist' with gh ($(head -n 1 "$TMP/err")). Check the id and that gh is signed in."
+  stop "Could not read the config gist '$gist' with gh ($(head -n 1 "$TMP/err")). Check that gh is signed in as you and that one secret gist is described as 'claude-stack config', or pass a gist's id."
 fi
 write_if_changed "$CONFIG" "$TMP/config"
 case $? in
