@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sets up a machine for claude-stack. Run it from a clone:
-#   scripts/setup-machine <gist id or URL>
+#   scripts/setup-machine [gist id or URL]
 # Safe to run again: each step checks first and says when it was already done.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,7 +10,7 @@ FAILED=0
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-[ $# -eq 1 ] || stop "Usage: scripts/setup-machine <gist id or URL>"
+[ $# -le 1 ] || stop "Usage: scripts/setup-machine [gist id or URL]"
 for tool in jq gh claude git; do
   command -v "$tool" > /dev/null || stop "Expected $tool on PATH, and it is missing. Install it, then run this again."
 done
@@ -69,8 +69,9 @@ warn_merge() {
 }
 
 # --- 1. The config gist ---------------------------------------------------
-if ! gh gist view "$1" --raw > "$TMP/config" 2> "$TMP/err" || [ ! -s "$TMP/config" ]; then
-  stop "Could not read the config gist '$1' with gh ($(head -n 1 "$TMP/err")). Check the id and that gh is signed in."
+gist="${1:-$(gh api gists --paginate --jq '.[] | select(.public == false and .description == "claude-stack config") | .id')}"
+if ! gh gist view "$gist" --raw > "$TMP/config" 2> "$TMP/err" || [ ! -s "$TMP/config" ]; then
+  stop "Could not read the config gist '$gist' with gh ($(head -n 1 "$TMP/err")). Check that gh is signed in as you and that one secret gist is described as 'claude-stack config', or pass a gist's id."
 fi
 write_if_changed "$CONFIG" "$TMP/config"
 case $? in

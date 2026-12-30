@@ -21,6 +21,7 @@ const baseConfig = (extra = "") =>
 
 type Setup = {
   gist?: string;
+  gists?: { id: string; description: string; public: boolean }[];
   token?: boolean;
   login?: string;
   claudeFails?: boolean;
@@ -51,6 +52,7 @@ function setup(opts: Setup = {}) {
 
   const gist = opts.gist ?? baseConfig();
   writeFileSync(join(dir, "gist.txt"), gist);
+  writeFileSync(join(dir, "gists.json"), JSON.stringify(opts.gists ?? []));
   if (opts.token !== false) {
     mkdirSync(join(home, ".config", "claude-github"), { recursive: true });
     writeFileSync(join(home, ".config", "claude-github", "token"), "t0k\n");
@@ -64,7 +66,8 @@ function setup(opts: Setup = {}) {
     bin,
     "gh",
     `case "$1 $2" in
-  "gist view") cat "${join(dir, "gist.txt")}" ;;
+  "gist view") case "$3" in ada-gist-id | c0nf1g) cat "${join(dir, "gist.txt")}" ;; *) echo "not found" >&2; exit 1 ;; esac ;;
+  "api gists") jq -r "\${@: -1}" "${join(dir, "gists.json")}" ;;
   "api user") echo "${opts.login ?? "ada-bot"}" ;;
   "auth setup-git") ;;
 esac`,
@@ -103,8 +106,8 @@ esac`,
   if (opts.brew) fakeNpm(join(brew, "bin"), brew);
   fakeBin(bin, "brew", opts.brew ? `echo "${brew}"` : "exit 1");
 
-  const exec = () =>
-    run(join(clone, "scripts", "setup-machine"), ["ada-gist-id"], {
+  const exec = (args = ["ada-gist-id"]) =>
+    run(join(clone, "scripts", "setup-machine"), args, {
       env: { HOME: home, PATH: `${bin}:${process.env.PATH}`, CLAUDE_STACK_CONFIG: opts.configEnv ?? "" },
     });
   const read = (path: string) => readFileSync(path, "utf8");
@@ -128,6 +131,30 @@ test("writes the config", () => {
   assert.equal(s.read(s.configPath), s.gist);
   assert.match(s.log("gh"), /gist view ada-gist-id --raw/);
 });
+
+const configGist = { id: "c0nf1g", description: "claude-stack config", public: false };
+const otherGists = [
+  { id: "n0tes", description: "notes on claude-stack config", public: false },
+  { id: "sh4red", description: "claude-stack config", public: true },
+];
+
+test("finds the config gist when no id is given", () => {
+  const s = setup({ gists: [...otherGists, configGist] });
+  const r = s.exec([]);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(s.read(s.configPath), s.gist);
+  assert.match(s.log("gh"), /gist view c0nf1g --raw/);
+});
+
+for (const [count, gists] of Object.entries({ no: otherGists, two: [configGist, { ...configGist, id: "0ther" }] })) {
+  test(`stops when no id is given and there are ${count} config gists`, () => {
+    const s = setup({ gists });
+    const r = s.exec([]);
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /⚠️[^]*one secret gist is described as/);
+    assert.ok(!existsSync(s.configPath));
+  });
+}
 
 test("writes the config where CLAUDE_STACK_CONFIG says", () => {
   const where = join(tempDir(), "elsewhere", "config");

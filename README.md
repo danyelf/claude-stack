@@ -20,8 +20,9 @@ hook, and its `npm` installs the status line.
 ## Your config
 
 Your names live in a private config, never in this repo. Copy [config.example](config.example),
-fill in your own values, and save it as a **secret** GitHub gist with a single file. `setup-machine`
-copies it to `~/.config/claude-stack/config`.
+fill in your own values, and save it as a **secret** GitHub gist with a single file and the
+description `claude-stack config`. `setup-machine` finds it by that description and copies it to
+`~/.config/claude-stack/config`.
 
 The bot account needs a GitHub token, saved in a file on each machine (`BOT_TOKEN_FILE`). The token
 itself never goes in the config. The session start hook signs the bot in to a `gh` settings folder of
@@ -36,7 +37,7 @@ the link. Git over SSH always uses your key.
 
 1. Install Claude Code and sign in to `gh` as yourself (`gh auth login`).
 2. Save the bot's token in the file your config names.
-3. Clone this repo and run `scripts/setup-machine <your gist's id or URL>`.
+3. Clone this repo and run `scripts/setup-machine`. To use a different gist, pass its id or URL.
 
 It checks the token, installs the plugin with automatic updates on, installs your extra plugins and
 tools, and adds the kit's allowed commands to `~/.claude/settings.json`, along with rules against
