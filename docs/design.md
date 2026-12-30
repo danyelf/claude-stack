@@ -212,7 +212,9 @@ report a later "permission denied" to the sign-in step.
 It assumes Claude Code is installed and the owner is signed in to `gh`. Each step checks before it
 acts, so a second run changes nothing:
 
-1. Fetch the config gist, by id or URL, and write it to `~/.config/claude-stack/config`.
+1. Fetch the config gist and write it to `~/.config/claude-stack/config`. It is the owner's one secret
+   gist described as `claude-stack config`, unless an id or URL is given. The id is never in the repo,
+   because anyone who has it can read the gist.
 2. Check that the bot's token file exists and that GitHub reads it as the bot. If not, say how to
    make one, and stop.
 3. Run `gh auth setup-git`, so Claude Code's background updates can reach GitHub.
