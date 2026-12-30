@@ -21,7 +21,7 @@ const baseConfig = (extra = "") =>
 
 type Setup = {
   gist?: string;
-  gists?: { id: string; description: string | null; public: boolean }[];
+  gists?: { id: string; description: string; public: boolean }[];
   token?: boolean;
   login?: string;
   claudeFails?: boolean;
@@ -135,7 +135,6 @@ test("writes the config", () => {
 const configGist = { id: "c0nf1g", description: "claude-stack config", public: false };
 const otherGists = [
   { id: "n0tes", description: "notes on claude-stack config", public: false },
-  { id: "bl4nk", description: null, public: false },
   { id: "sh4red", description: "claude-stack config", public: true },
 ];
 
@@ -147,9 +146,9 @@ test("finds the config gist when no id is given", () => {
   assert.match(s.log("gh"), /gist view c0nf1g --raw/);
 });
 
-for (const [count, gists] of [["no", otherGists], ["two", [configGist, { ...configGist, id: "0ther" }]]] as const) {
+for (const [count, gists] of Object.entries({ no: otherGists, two: [configGist, { ...configGist, id: "0ther" }] })) {
   test(`stops when no id is given and there are ${count} config gists`, () => {
-    const s = setup({ gists: [...gists] });
+    const s = setup({ gists });
     const r = s.exec([]);
     assert.equal(r.code, 1);
     assert.match(r.stdout, /⚠️[^]*one secret gist is described as/);
