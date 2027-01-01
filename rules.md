@@ -75,8 +75,13 @@ These rules apply in every repo. A repo's own CLAUDE.md or AGENTS.md adds what i
 ## Worktrees
 
 - Never do feature work in a repository's primary checkout. Before the first edit of an issue or
-  feature, get into a worktree with the `EnterWorktree` tool, which also installs dependencies.
-  `git worktree add <path> -b <branch>` is fine when the path matters.
+  feature, get into a worktree with the `EnterWorktree` tool, which also installs dependencies. Do it
+  before starting subagents for that work: they start in the session's folder.
+- If one session handles several issues, start each subagent that builds something with
+  `isolation: "worktree"`, which gives it a new worktree of its own. It installs the dependencies itself.
+- Read other branches from where you are: `git diff main...<branch>`, `git show <branch>:<path>`. For
+  another worktree's uncommitted changes, read its files by path: from inside a worktree, Claude Code
+  refuses `git -C` into another one.
 - A hook blocks creating or switching branches in a primary checkout. If it blocks you, make the
   worktree. The override, `CLAUDE_ALLOW_PRIMARY_BRANCH=1` before the command, is for genuine
   exceptions only, and you tell the owner why you used it.
